@@ -1,0 +1,10 @@
+name: 改进建议
+description: 提出功能需求
+body:
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 哪个环节遇到困难，希望如何改进
+      description: 公开反馈，请勿提供个人信息或作业原件。
+    validations:
+      required: true

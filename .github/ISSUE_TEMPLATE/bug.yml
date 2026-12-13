@@ -1,0 +1,18 @@
+name: 使用问题
+description: 报告可复现的问题
+body:
+  - type: markdown
+    attributes:
+      value: 公开页面，请勿提供个人信息或作业原件。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本、系统和使用的助手
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 模拟复现步骤、预期结果与脱敏报错
+    validations:
+      required: true

@@ -1,0 +1,131 @@
+{
+  "title": "",
+  "group": "",
+  "source": "",
+  "confirmed": "",
+  "scope": "",
+  "member": "",
+  "wall_side": "",
+  "geometry": {
+    "net_w": null,
+    "net_h": null,
+    "left": null,
+    "right": null,
+    "top": null,
+    "bottom": null,
+    "burial": null,
+    "water": null
+  },
+  "soil": {
+    "gamma": null,
+    "submerged": null,
+    "water_weight": null,
+    "phi_deg": null,
+    "K0": null,
+    "cohesion": null,
+    "surcharge": null,
+    "source": "",
+    "surcharge_basis": ""
+  },
+  "concrete": {
+    "grade": "",
+    "gamma": null,
+    "E_MPa": null,
+    "source": ""
+  },
+  "assumptions": {
+    "frame": "",
+    "contact": "",
+    "corners": ""
+  },
+  "combinations": [
+    {
+      "name": "",
+      "kind": "承载",
+      "Gv": null,
+      "Gh": null,
+      "Qv": null,
+      "Qh": null,
+      "source": ""
+    },
+    {
+      "name": "",
+      "kind": "正常",
+      "Gv": null,
+      "Gh": null,
+      "Qv": null,
+      "Qh": null,
+      "source": ""
+    }
+  ],
+  "decisions": [],
+  "design": {
+    "steel_grade": "",
+    "cover_mm": null,
+    "source": "",
+    "faces": [
+      {
+        "name": "",
+        "along": "",
+        "across": "",
+        "along_first_mm": null,
+        "across_first_mm": null,
+        "along_depth_mm": null,
+        "across_depth_mm": null,
+        "source": ""
+      },
+      {
+        "name": "",
+        "along": "",
+        "across": "",
+        "along_first_mm": null,
+        "across_first_mm": null,
+        "along_depth_mm": null,
+        "across_depth_mm": null,
+        "source": ""
+      }
+    ],
+    "zones": [],
+    "zone_basis": "",
+    "no_ties_reason": "",
+    "anchor_note": "",
+    "section": {
+      "model": "",
+      "basis": "",
+      "fc": null,
+      "ft": null,
+      "ftk": null,
+      "fy": null,
+      "fyv": null,
+      "Es": null,
+      "alpha1": null,
+      "xi_b": null,
+      "min_ratio": null,
+      "alpha_cr": null,
+      "limits": [
+        null,
+        null
+      ],
+      "shear_alpha": null,
+      "shear_cap": null,
+      "verified_ties": false,
+      "external": []
+    }
+  },
+  "drawing": {
+    "views": "",
+    "design_reason": "",
+    "strip_mm": null,
+    "plan_centers": [],
+    "section_centers": [],
+    "notes": [],
+    "ends_mm": [
+      0,
+      0
+    ],
+    "node": null
+  },
+  "model_confirmed": false,
+  "additional": [],
+  "appendix": []
+}
