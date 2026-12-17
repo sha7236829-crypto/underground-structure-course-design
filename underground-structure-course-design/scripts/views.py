@@ -246,7 +246,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         "位置圆为示意、代表性分布筋不代替实配根数",
         "梅花奇偶排、肢数与切点对应",
         "尺寸线、引线与字形放大核对",
-        "原始计算与图面逐面每米面积、保护层与锚固",
+        "原始计算与图面逐面板带面积 As（mm²）、保护层与锚固",
     ]
     p["steel_area_mm2_per_m"] = {
         f["name"] + key: round(
@@ -256,7 +256,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         for key in ("along", "across")
     }
     p["extra_checks"] += [
-        n + " 按规格折算 " + str(a) + " mm²/m，核计算书"
+        n + " 按规格折算 " + str(a) + " mm²（按1 m板带），核计算书"
         for n, a in p["steel_area_mm2_per_m"].items()
     ]
 

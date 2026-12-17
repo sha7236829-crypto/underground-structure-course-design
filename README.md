@@ -1,5 +1,7 @@
 # 地下结构课设助手 · B+ 同学分享版
 
+本包使用 1 m 板带单位口径，内力不带 /m。按结构纵向 1 m 宽板带计算。面荷载 q 用 kPa，剪力 V、轴力 N 用 kN，弯矩 M 用 kN·m，钢筋面积 As 用 mm²。[单位说明](underground-structure-course-design/guides/units.md)
+
 按本人的任务书和分组分析浅埋单层单跨矩形地下结构，辅助复算、制作 Word 手抄底稿和可编辑配筋图。
 
 **[下载最新版 ZIP](https://github.com/sha7236829-crypto/underground-structure-course-design/releases/latest/download/underground-structure-course-design.zip)** ｜ [历史版本](https://github.com/sha7236829-crypto/underground-structure-course-design/releases) ｜ [反馈问题](https://github.com/sha7236829-crypto/underground-structure-course-design/issues/new/choose)

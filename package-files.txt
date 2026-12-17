@@ -6,8 +6,10 @@ underground-structure-course-design/assets/titleblock.json
 underground-structure-course-design/chat.md
 underground-structure-course-design/guides/analysis.md
 underground-structure-course-design/guides/base.md
+underground-structure-course-design/guides/faq.md
 underground-structure-course-design/guides/figures.md
 underground-structure-course-design/guides/roof.md
+underground-structure-course-design/guides/units.md
 underground-structure-course-design/guides/wall.md
 underground-structure-course-design/requirements.txt
 underground-structure-course-design/run.py

@@ -14,10 +14,10 @@ NAMES = [
     "埋深与地下水位",
     "分布作用",
     "节点与计算体系",
-    "固定端弯矩",
-    "组合弯矩",
-    "弯矩包络",
-    "剪力分布",
+    "固定端弯矩图（kN·m，按1 m板带）",
+    "组合弯矩图（kN·m，按1 m板带）",
+    "弯矩包络图（kN·m，按1 m板带）",
+    "剪力图（kN，按1 m板带）",
 ]
 
 
@@ -130,7 +130,7 @@ def draw(p, r, folder):
         if n[0] == 1:
             for xy, val in zip(real, pts[:, 1]):
                 label(xy[0] - 1, xy[1], f"{val:.2f}")
-    label(L / 2, H / 2, "轴线荷载 kN/m")
+    label(L / 2, H / 2, "轴线线荷载 kN/m")
     label(L / 2, H * 1.32, f"顶 {c['roof']:.2f}")
     label(L / 2, -H * 0.34, "底净 %.2f → %.2f" % tuple(c["bottom"]))
     end(3)
@@ -170,7 +170,7 @@ def draw(p, r, folder):
                 at = xy[j] + np.array(n) * (0.34 if m[j] >= 0 else -0.34)
                 label(*at, f"{m[j]:+.1f}")
         end(num)
-    for num, col, unit in [(7, 1, "kN·m/m"), (8, 2, "kN/m")]:
+    for num, col, unit in [(7, 1, "kN·m"), (8, 2, "kN")]:
         fig, ax = start()
         grid = np.linspace(0, 1, 151)
         curves = []

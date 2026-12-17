@@ -95,10 +95,11 @@ def render(p, r, folder, path):
     ft._p.append(f)
     head("一、设计任务与计算条件")
     line(p["title"], 14, True)
+    line("本计算按结构纵向 1 m 宽板带计算。内力按该 1 m 板带计，剪力 V、轴力 N 用 kN，弯矩 M 用 kN·m；钢筋面积按该 1 m 板带计，用 mm²。")
     line("分组 " + p["group"] + "。选取" + p["member"] + "进行配筋复核。" + p["scope"])
     line("原始依据　" + p["source"])
     line("模型　" + "，".join(p["assumptions"].values()))
-    line("几何以地表到顶板顶面计埋深。坐标及截面按单位纵向板带。")
+    line("几何以地表到顶板顶面计埋深。面荷载 q 用 kPa。")
     table(
         [
             ["基本数据", "数值", "单位"],
@@ -153,14 +154,14 @@ def render(p, r, folder, path):
     line("σ′(z) = γ min(z,u) + γ′ max(0,z−u)，pw = γw max(0,z−u)，u 为水位深度。")
     line(f"地面超载 Q = {soil['surcharge']} kPa。依据　{soil['surcharge_basis']}。")
     line(
-        f"顶板上覆标准压力 {q['over']:.3f} kPa。混凝土面积 BD−wh = {a['B'] * a['D'] - a['w'] * a['h']:.3f} m²，自重 {(a['B'] * a['D'] - a['w'] * a['h']) * wc:.3f} kN/m。"
+        f"顶板上覆标准压力 {q['over']:.3f} kPa。混凝土面积 BD−wh = {a['B'] * a['D'] - a['w'] * a['h']:.3f} m²，自重 {(a['B'] * a['D'] - a['w'] * a['h']) * wc:.3f} kN。"
     )
     line("顶载 = Gv(上覆 + 板自重) + Qv Q。侧压 = Gh(Ka σ′ + pw) + Qh Ka Q。")
     line(
-        "平均总反力 = 竖向总力/B，底板净载扣板自重。异厚墙按投影后力矩平衡调整反力斜率。"
+        "平均总反力 = 竖向总力/(B × 1 m)，底板净载扣板自重。异厚墙按投影后力矩平衡调整反力斜率。"
     )
     table(
-        [["工况", "顶载", "总竖力", "平均反力", "净底左", "净底右"]]
+        [["工况", "顶载(kPa)", "总竖力(kN)", "平均反力(kPa)", "净底左(kPa)", "净底右(kPa)"]]
         + [
             [z["name"]]
             + [
@@ -177,13 +178,13 @@ def render(p, r, folder, path):
     )
     pic(3, 131)
     line(
-        f"本图工况角域水平合力（上、下）{q['cornerH'][0]:.3f}、{q['cornerH'][1]:.3f} kN/m。竖向角点 A、B、D、C 向下为正："
+        f"本图工况角域水平合力（上、下）{q['cornerH'][0]:.3f}、{q['cornerH'][1]:.3f} kN。竖向角点 A、B、D、C 向下为正："
         + "、".join(f"{x:.3f}" for x in q["cornerV"])
-        + " kN/m。",
+        + " kN。",
         10,
     )
     line(
-        f"按 {name}，顶载为 {q['roof']:.3f} kN/m，总竖力 {q['total']:.3f} kN/m 除以 {a['B']:g} m 得 {q['mean']:.3f} kPa。两墙净高重分别为 {q['weights'][0]:.3f}、{q['weights'][1]:.3f} kN/m。",
+        f"按 {name}，顶面荷载为 {q['roof']:.3f} kPa，总竖力 {q['total']:.3f} kN 除以 {a['B']:g} m 与 1 m 的乘积得 {q['mean']:.3f} kPa。两墙净高重分别为 {q['weights'][0]:.3f}、{q['weights'][1]:.3f} kN。",
         10,
     )
     head("四、整框架分析与独立复算")
@@ -213,15 +214,15 @@ def render(p, r, folder, path):
         "另从原题重建荷载，以四角截面弯矩为未知量，约束侧向合力平衡，令 Σ∫M²/(2EI) ds 最小。"
     )
     table(
-        [["工况", "最大弯矩差", "节点残差"]]
+        [["工况", "最大弯矩差(kN·m)", "节点残差"]]
         + [[z["name"], f"{z['difference']:.2e}", f"{z['residual']:.2e}"] for z in C]
     )
     head("四、杆端与截面弯矩（续）")
     line(
-        "局部坐标 x 自杆起点，V=−e₀−∫q ds，M=e₁−e₀x−∫q(s)(x−s)ds。下图弯矩单位 kN·m/m，绘于受拉侧。"
+        "局部坐标 x 自杆起点，本节 w 为杆上线荷载（kN/m），V=−e₀−∫w ds，M=e₁−e₀x−∫w(s)(x−s)ds。下图弯矩单位 kN·m，绘于受拉侧。"
     )
     line(
-        "图示截面符号。固定端起点 −∫q x(1−x/l)² dx，终点 −∫q x²(1−x/l)/l dx。按实际分段积分。",
+        "图示截面符号。固定端起点 −∫w x(1−x/l)² dx，终点 −∫w x²(1−x/l)/l dx。按实际分段积分。",
         10,
     )
     pic(5, 128)
@@ -246,19 +247,19 @@ def render(p, r, folder, path):
     for z in C:
         head("四、" + z["name"] + " · 控制截面")
         line(
-            "截面从中心线起点量取，x 以 m 计。M 为 kN·m/m，V 和 N 为 kN/m。表列端点、支座边、净段中点、载荷折点及区内极值候选。"
+            "截面从中心线起点量取，x 以 m 计。M 为 kN·m，V 和 N 为 kN。表列端点、支座边、净段中点、载荷折点及区内极值候选。"
         )
         line(
             "墙顶轴线向下距离 / 侧压　"
             + "，".join(f"{x:.3f} m / {y:.3f} kPa" for x, y in z["load"]["lines"][1]),
             10,
         )
-        rows = [["杆件", "x", "M", "V", "N"]]
+        rows = [["杆件", "x (m)", "M (kN·m)", "V (kN)", "N (kN)"]]
         for rr in z["rows"]:
             for vals in [rr["ends"][0]] + rr["sections"] + [rr["ends"][1]]:
                 rows.append([rr["name"]] + [f"{t:.3f}" for t in vals])
         table(rows)
-        line("角点复算 M　" + "，".join(f"{m:.3f}" for m in z["alternate"]), 10)
+        line("角点复算 M（kN·m）　" + "，".join(f"{m:.3f}" for m in z["alternate"]), 10)
     head("五、" + p["member"] + "配筋与受剪")
     line(
         "材料与假设　"
@@ -277,26 +278,26 @@ def render(p, r, folder, path):
     )
     for face in D["faces"]:
         line(
-            f"{face['face']}　h₀={face['h0']:g} mm，实配 {face['area']:.1f}，最小 {face['minimum']:.1f}，另一方向 {face['other']:.1f} mm²/m。",
+            f"{face['face']}　h₀={face['h0']:g} mm，实配 {face['area']:.1f}，最小 {face['minimum']:.1f}，另一方向 {face['other']:.1f} mm²。",
             10,
         )
         for t in face["checks"]:
             if "As" in t:
                 line(
-                    f"{t['case']}　x={t['x']:.3f} m，M={t['m']:.2f}，αs={t['alpha']:.4f}，ξ={t['xi']:.4f}，需 {t['As']:.1f} mm²/m。",
+                    f"{t['case']}　x={t['x']:.3f} m，M={t['m']:.2f} kN·m，αs={t['alpha']:.4f}，ξ={t['xi']:.4f}，需 {t['As']:.1f} mm²。",
                     10,
                 )
     for face, bar in zip(D["faces"], v["faces"]):
         dia, step = bar["along"][1:].split("@")
         line(
-            f"{face['face']}实配 π×{dia}²×1000/(4×{step})={face['area']:.1f} mm²/m。筋心距面 {bar['along_depth_mm']} mm。",
+            f"{face['face']}实配 π×{dia}²×1000/(4×{step})={face['area']:.1f} mm²。筋心距面 {bar['along_depth_mm']} mm。",
             10,
         )
     line(
-        f"教学受剪筛查：Vc={s['shear_alpha']}×{s['ft']}×h₀，Vs=fyv Av h₀/1000（Av 为每毫米肢面积，fyv={s['fyv']} MPa）。限值取 Vc+Vs 和给定截面上限中小值。"
+        f"教学受剪筛查：Vc={s['shear_alpha']}×{s['ft']}×h₀，Vs=fyv (A_v/s) h₀/1000（A_v/s 用 mm²/mm，fyv={s['fyv']} MPa）。限值取 Vc+Vs 和给定截面上限中小值。"
     )
     table(
-        [["工况", "区段", "|V|", "Vc", "Av", "限值"]]
+        [["工况", "区段", "|V| (kN)", "Vc (kN)", "A_v/s (mm²/mm)", "限值 (kN)"]]
         + [
             [t["case"], t["zone"]]
             + [f"{t[k]:.3f}" for k in ("V", "vc", "area", "total")]
@@ -325,7 +326,7 @@ def render(p, r, folder, path):
         for t in face["checks"]:
             if "w" in t:
                 line(
-                    f"{face['face']}　{t['case']}　M={t['m']:.3f}，N={t['n']:.3f}，σs={t['stress']:.2f} MPa，ρ={t['rho']:.5f}，ψ={t['psi']:.4f}，cs={t['cs']:.1f} mm，w={t['w']:.3f} mm，限值 {t['limit']} mm。"
+                    f"{face['face']}　{t['case']}　M={t['m']:.3f} kN·m，N={t['n']:.3f} kN，σs={t['stress']:.2f} MPa，ρ={t['rho']:.5f}，ψ={t['psi']:.4f}，cs={t['cs']:.1f} mm，w={t['w']:.3f} mm，限值 {t['limit']} mm。"
                     + t.get("source", ""),
                     10,
                 )
@@ -338,7 +339,7 @@ def render(p, r, folder, path):
                 )
     head("七、其他验算与课程边界")
     line(
-        f"给定水位的基底水浮力标准值 γw max(0,z+D−u) B = {q['uplift']:.3f} kN/m。该值不等于完整抗浮验算。"
+        f"给定水位的基底水浮力标准值 γw max(0,z+D−u) B × 1 m = {q['uplift']:.3f} kN。该值不等于完整抗浮验算。"
     )
     for z in C:
         line(

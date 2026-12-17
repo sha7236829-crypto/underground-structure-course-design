@@ -97,6 +97,12 @@ def smoke():
         require(len(result["cases"]) == 2 and all(
             len(case["rows"]) == 4 and case["residual"] < 1e-6
             and case["difference"] < 1e-5 for case in result["cases"]), "Solver regression")
+    for module in ("booklet", "figures", "views"):
+        code = (SKILL / "scripts" / (module + ".py")).read_text("utf8")
+        require(not re.search(r"kN·m/m|mm²/m(?!m)", code), "Strip unit regression")
+        for line in code.splitlines():
+            if re.search(r"kN/m(?![²³])", line):
+                require("线荷载" in line, "Check linear load versus force")
     print("Synthetic checks passed")
 
 
