@@ -6,6 +6,7 @@ underground-structure-course-design/assets/titleblock.json
 underground-structure-course-design/chat.md
 underground-structure-course-design/guides/analysis.md
 underground-structure-course-design/guides/base.md
+underground-structure-course-design/guides/cad.md
 underground-structure-course-design/guides/faq.md
 underground-structure-course-design/guides/figures.md
 underground-structure-course-design/guides/roof.md
@@ -21,6 +22,7 @@ underground-structure-course-design/scripts/detail.py
 underground-structure-course-design/scripts/doctor.py
 underground-structure-course-design/scripts/energy.py
 underground-structure-course-design/scripts/figures.py
+underground-structure-course-design/scripts/hooks.py
 underground-structure-course-design/scripts/model.py
 underground-structure-course-design/scripts/personal.py
 underground-structure-course-design/scripts/pressure.py

@@ -173,7 +173,7 @@ def build(v):
     m = d.modelspace()
     for layer, lw in [
         ("FRAME", 50),
-        ("STRUCT", 30),
+        ("STRUCT", 35),
         ("REBAR", 50),
         ("DIM", 18),
         ("TEXT", 18),

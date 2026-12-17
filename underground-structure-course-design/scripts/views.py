@@ -7,8 +7,29 @@ from course import known, need, number
 from detail import series, spec, tie_spec
 
 
-def representative(n):
-    return sorted({0, (n - 1) // 4, n // 2, 3 * (n - 1) // 4, n - 1})
+def distribution(ys, scale, mode, zones):
+    need(mode in ("auto", "full", "sample", "mixed"), "分布筋模式不明")
+    n = len(ys)
+    gap = (ys[1] - ys[0]) / scale
+    if mode == "auto":
+        mode = (
+            "full"
+            if gap >= 2.5 and n <= 48
+            else "mixed"
+            if gap >= 1.5 and len(zones) > 1
+            else "sample"
+        )
+    if mode == "full":
+        return mode, list(range(n))
+    picks = {0, (n - 1) // 4, n // 2, 3 * (n - 1) // 4, n - 1}
+    if mode == "mixed":
+        for x in [0, *[z["end_mm"] for z in zones]]:
+            k = min(range(n), key=lambda i: abs(ys[i] - x))
+            picks.update(range(max(0, k - 1), min(n, k + 2)))
+    return mode, sorted(picks)
+
+
+from hooks import hook_angle, hook_note
 
 
 def pattern(v):
@@ -51,8 +72,12 @@ def pattern(v):
                 f["across_depth_mm"] > f["along_depth_mm"],
                 "当前钩型须主筋在外，异形配筋需另绘",
             )
+        angle = hook_angle(z)
         gap = v["thickness_mm"] - sum(f["along_depth_mm"] for f in faces)
-        need(2 * tail / math.sqrt(2) < gap, "弯钩直段与对面冲突")
+        need(
+            2 * tail * (1 if angle == 180 else 1 / math.sqrt(2)) < gap,
+            "弯钩直段与对面冲突",
+        )
 
         def align(rows):
             hooks = []
@@ -82,7 +107,8 @@ def pattern(v):
                 centers = [x0, mates[0]]
                 shafts = [shaft, shaft]
                 tip = [
-                    x + sign * (r + tail) / math.sqrt(2) for x, r in zip(centers, radii)
+                    x + sign * (r if angle == 180 else (r + tail) / math.sqrt(2))
+                    for x, r in zip(centers, radii)
                 ]
                 low = min(shafts + tip) - diameter / 2
                 high = max(shafts + tip) + diameter / 2
@@ -100,6 +126,7 @@ def pattern(v):
                     )
                 hooks.append(
                     dict(
+                        angle=angle,
                         low=low,
                         high=high,
                         side=sign,
@@ -155,23 +182,26 @@ def draw_hook(m, hook, l, ys, scale, diameter, tail):
         r = hook["rad"][i] / scale
         x = l + hook["x"][i] / scale
         up = 1 - 2 * i
-        off = r / math.sqrt(2)
-        delta = tail / scale / math.sqrt(2)
+        angle = hook["angle"]
+        off = r if angle == 180 else r / math.sqrt(2)
+        delta = 0 if angle == 180 else tail / scale / math.sqrt(2)
+        rise = 0 if angle == 180 else off
+        drop = tail / scale if angle == 180 else delta
         pts.extend(
             [
-                (x + sign * (off + delta), y + up * (off - delta), 0),
+                (x + sign * (off + delta), y + up * (rise - drop), 0),
                 (
                     x + sign * off,
-                    y + up * off,
-                    sign * math.tan(math.radians(135) / 4) if not i else 0,
+                    y + up * rise,
+                    sign * math.tan(math.radians(angle) / 4) if not i else 0,
                 ),
-                (shaft, y, 0 if not i else sign * math.tan(math.radians(135) / 4)),
+                (shaft, y, 0 if not i else sign * math.tan(math.radians(angle) / 4)),
             ]
             if not i
             else [
-                (shaft, y, sign * math.tan(math.radians(135) / 4)),
-                (x + sign * off, y + up * off, 0),
-                (x + sign * (off + delta), y + up * (off - delta), 0),
+                (shaft, y, sign * math.tan(math.radians(angle) / 4)),
+                (x + sign * off, y + up * rise, 0),
+                (x + sign * (off + delta), y + up * (rise - drop), 0),
             ]
         )
     return m.add_lwpolyline(
@@ -215,6 +245,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             tuple(z["rows"]),
             tuple(z.get("alternate_rows", [])),
             z["tail_mm"],
+            hook_angle(z),
         )
         sections.setdefault(key, g)
         g["letter"] = "ABC"[list(sections).index(key)]
@@ -222,6 +253,9 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
     need(len(panels) <= 3, "剖面过多需另排")
     p["no_ties_reason"] = v.get("no_ties_reason", "") if not groups else ""
     p["hook_handles"] = []
+    p["hook_rules"] = {}
+    p["cuts"] = []
+    p["review_boxes"] = {"notes": [10, 235, 240, 287]}
     p["plan_marks"] = []
     p["views"] = {"展开" if wall else "配筋平面": s}
     if v["views"] == "cut":
@@ -316,6 +350,12 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         if personal:
             x, y = planpos[i]
         wall_mid = x
+        p["review_boxes"][f"plan{i + 1}"] = [
+            x - (43 if wall else 108),
+            297 - y - (98 if wall else 47),
+            x + (43 if wall else 108),
+            297 - y + (98 if wall else 47),
+        ]
         face_label = ("内外侧" if wall else "上下层") if combined else f["name"]
 
         def pt(u, t):
@@ -338,10 +378,47 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             100,
         )
         lo, hi = -ex[0], length + ex[1]
-        box(*pt(lo, 0), *pt(hi, side))
+        if v.get("break_lines", True) and not cut:
+            # 折断标记向外，表示板带继续延伸；净段边界不当作锚固终点。
+            for t, sg in [(0, -1), (side, 1)]:
+                mid = length * 0.42
+                pts = [
+                    pt(lo, t),
+                    pt(mid - 2 * s, t),
+                    pt(mid - s, t + sg * s),
+                    pt(mid, t),
+                    pt(mid + s, t + sg * s),
+                    pt(mid + 2 * s, t),
+                    pt(hi, t),
+                ]
+                m.add_lwpolyline(pts, dxfattribs={"layer": "STRUCT", "lineweight": 25})
+            for u in (lo, hi):
+                line(pt(u, 0), pt(u, side), "STRUCT")
+        else:
+            box(*pt(lo, 0), *pt(hi, side))
+        if not cut and not wall:
+            for left, right in [(lo, 0), (length, hi)]:
+                if right - left >= 2 * s:
+                    for j in range(1, int((right - left) / (1.5 * s)) + 1):
+                        xx = left + j * 1.5 * s
+                        line(
+                            pt(xx, 0),
+                            pt(min(xx + width, right), min(width, right - xx)),
+                            "DIM",
+                        )
         for j, k in enumerate(ex):
             if k:
                 line(pt(j * length, 0), pt(j * length, side), "STRUCT")
+        if i == 0:
+            for k in range(3):
+                a0 = pt((k - 0.05) * length / 3, 0)
+                a1 = pt((k + 1.05) * length / 3, side)
+                p["review_boxes"][f"part{k}"] = [
+                    max(0, a0[0] - 7),
+                    max(0, 297 - a1[1] - 9),
+                    min(420, a1[0] + 7),
+                    min(297, 297 - a0[1] + 9),
+                ]
         if cut:
             for j, layer in enumerate(v["faces"]):
 
@@ -368,7 +445,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                 line(pt(lo, off), pt(hi, off), "REBAR")
             # 平面只在代表位置画横向筋，具体间距见引注。
             ys = series(length, f["across_first_mm"], f["across"])
-            picks = representative(len(ys))
+            mode, picks = distribution(ys, s, v.get("distribution", "auto"), v["zones"])
             pitch = min(ys[j] - ys[i] for i, j in zip(picks, picks[1:])) / s
             need(pitch >= 1.2, "示意线仍过密，需换比例或局部图")
             p["representation"]["视图"].append(
@@ -376,14 +453,25 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                     面=f["name"],
                     主筋=len(xs),
                     本带分布筋=len(ys),
-                    代表线=len(picks),
+                    表达=mode,
+                    绘制根数=len(picks),
                     纸面最小净分隔参考mm=round(pitch, 3),
                 )
             )
             for j in picks:
-                line(pt(ys[j], 0), pt(ys[j], side), "REBAR")
+                m.add_line(
+                    pt(ys[j], 0),
+                    pt(ys[j], side),
+                    dxfattribs={"layer": "REBAR", "lineweight": 13},
+                )
             for g in groups:
-                for row_idx, u in enumerate(g["stations"]):
+                # 第一个展开面标注真实剖切排，错排时只标首排类型。
+                stations = g["stations"]
+                chosen = min(
+                    range(0, len(stations), 2 if g["alternate"] else 1),
+                    key=lambda k: abs(stations[k] - length * 0.31),
+                )
+                for row_idx, u in enumerate(stations):
                     row = (
                         g["alternate"] if row_idx % 2 and g["alternate"] else g["hooks"]
                     )
@@ -394,6 +482,56 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                             dxfattribs={"layer": "REBAR"},
                         )
                         p["plan_marks"].append(mark.dxf.handle)
+                    if i == 0 and row_idx == chosen:
+                        # 观察方向：板向左、墙向上；剖面横轴对应带宽正向。
+                        tip = pt(u, side + 2 * s)
+                        before = pt(u + (4 if not wall else -4) * s, side + 2 * s)
+                        arrow = m.add_line(
+                            before, tip, dxfattribs={"layer": "DIM", "lineweight": 35}
+                        )
+                        wing = m.add_line(
+                            pt(u, side),
+                            tip,
+                            dxfattribs={"layer": "DIM", "lineweight": 35},
+                        )
+                        dx, dy = (0, 1) if wall else (-1, 0)
+                        pointer = m.add_solid(
+                            [
+                                tip,
+                                (
+                                    tip[0] - 1.6 * dx - 0.45 * dy,
+                                    tip[1] - 1.6 * dy + 0.45 * dx,
+                                ),
+                                (
+                                    tip[0] - 1.6 * dx + 0.45 * dy,
+                                    tip[1] - 1.6 * dy - 0.45 * dx,
+                                ),
+                            ],
+                            dxfattribs={"layer": "DIM"},
+                        )
+                        label = text(*pt(u, side + 4.7 * s), g["letter"], 2.3)
+                        tx, ty = tip
+                        p["review_boxes"][f"cut_{len(p['cuts'])}"] = [
+                            tx - 18,
+                            297 - ty - 14,
+                            tx + 18,
+                            297 - ty + 14,
+                        ]
+                        p["cuts"].append(
+                            dict(
+                                arrow=arrow.dxf.handle,
+                                wing=wing.dxf.handle,
+                                pointer=pointer.dxf.handle,
+                                label=label,
+                                letter=g["letter"],
+                                wall=wall,
+                                axis=pt(u, 0)[int(wall)],
+                                origin=pt(u, 0)[int(not wall)],
+                                scale=s,
+                                marks=p["plan_marks"][-len(row) :],
+                            )
+                        )
+
         tag = "纵剖" if cut else f["name"]
         if wall:
             if i == 0 and groups:
@@ -588,6 +726,12 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             2.9,
             159,
         )
+        p["review_boxes"]["section_" + letter] = [
+            sec - 82 - extra_x,
+            297 - cy - 38 - extra_y,
+            sec + 82 + extra_x,
+            297 - cy + 38 + extra_y,
+        ]
         for yy in [top, bot]:
             line((l, yy), (r, yy), "STRUCT")
         for xx in (l, r):
@@ -635,6 +779,15 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             for hook in g["hooks"]:
                 e = draw_hook(m, hook, l, ys, ds, diameter, z["tail_mm"])
                 p["hook_handles"].append(e.dxf.handle)
+                p["hook_rules"][e.dxf.handle] = dict(
+                    angle=hook_angle(z),
+                    tail=z["tail_mm"],
+                    scale=ds,
+                    letter=letter,
+                    offset=hook["x"][0],
+                    left=l,
+                )
+            text(sec, bot - 12, hook_note(z), 2.35, 154)
             shaft = max(q["shaft"] for q in g["hooks"])
             callouts.append(
                 (
@@ -692,9 +845,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                 2.65,
                 170,
             )
-        text(
-            xx, 76, "○  拉筋位置为放大示意    水平筋按代表线表达，间距见标注", 2.55, 180
-        )
+        text(xx, 76, "○  拉筋位置为放大示意    水平筋间距按标注核对", 2.55, 180)
     if (
         wall
         and groups

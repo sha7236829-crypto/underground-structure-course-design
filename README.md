@@ -6,6 +6,8 @@
 
 **[下载最新版 ZIP](https://github.com/sha7236829-crypto/underground-structure-course-design/releases/latest/download/underground-structure-course-design.zip)** ｜ [历史版本](https://github.com/sha7236829-crypto/underground-structure-course-design/releases) ｜ [反馈问题](https://github.com/sha7236829-crypto/underground-structure-course-design/issues/new/choose)
 
+新版支持手抄分点、按题选用的分布筋画法和剖切核验。见[核图清单](underground-structure-course-design/guides/cad.md)。
+
 ## 电脑端使用
 
 1. 点击上方下载按钮，全部解压，打开含 SKILL.md 和 run.py 的文件夹。

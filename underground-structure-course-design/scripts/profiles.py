@@ -35,6 +35,8 @@ def view(p, ident):
         "section_scale",
         "mark_radius_mm",
         "font",
+        "distribution",
+        "break_lines",
     ]
     v = {k: a[k] for k in keep if k in a}
     v.update(

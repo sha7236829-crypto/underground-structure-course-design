@@ -39,6 +39,10 @@ def make(folder, data, authorized=False):
         if a.text not in data:
             continue
         value = data[a.text]
+        if value == "" and a.text == "[审核人]":
+            handles[a.handle] = a.text
+            a.text = ""
+            continue
         need(known(value) and not re.search(r"[\r\n\\%]", value), "本人栏位格式不符")
         need(
             sum(0.65 if ord(c) < 128 else 1.2 for c in value) * a.height * a.width
@@ -54,7 +58,7 @@ def make(folder, data, authorized=False):
     new = cad.ezdxf.readfile(f)
     cad.render(new, plan["sheet_mm"], dest / "personal.png")
     for handle, key in handles.items():
-        need(new.entitydb[handle].dxf.text == data[key], "回读不一致")
+        need(new.entitydb[handle].dxf.get("text", "") == data[key], "回读不一致")
         new.entitydb[handle].dxf.text = key
     check.check(plan, new)
     save(

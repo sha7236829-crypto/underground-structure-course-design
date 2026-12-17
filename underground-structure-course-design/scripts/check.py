@@ -200,6 +200,45 @@ def check(p, doc):
         all(a["scale"] in p["views"].values() for a in p["dimensions"].values()),
         "图签漏列尺寸对应比例",
     )
+    require(
+        {t["letter"] for t in p["hook_rules"].values()}
+        == {c["letter"] for c in p["cuts"]},
+        "剖切编号缺失",
+    )
+    for cut in p.get("cuts", []):
+        arrow, wing, pointer = [live[cut[k]].dxf for k in ("arrow", "wing", "pointer")]
+        axis = int(cut["wall"])
+        sign = 1 if axis else -1
+        tip = arrow.end
+        require(
+            abs(tip[axis] - cut["axis"]) < 1e-5
+            and tip.isclose(wing.end)
+            and abs(wing.start[axis] - cut["axis"]) < 1e-5,
+            "剖切位置偏移",
+        )
+        require(
+            sign * (tip[axis] - arrow.start[axis]) > 0
+            and abs(tip[1 - axis] - arrow.start[1 - axis]) < 1e-6
+            and pointer.vtx0.isclose(tip)
+            and all(
+                sign * (tip[axis] - v[axis]) > 0 for v in (pointer.vtx1, pointer.vtx2)
+            ),
+            "投影方向反转",
+        )
+        require(live[cut["label"]].dxf.text == cut["letter"], "剖切编号不符")
+        row = [live[h].dxf.center for h in cut["marks"]]
+        require(all(abs(pt[axis] - cut["axis"]) < 1e-5 for pt in row), "剖切未穿过拉筋")
+        offsets = sorted((pt[1 - axis] - cut["origin"]) * cut["scale"] for pt in row)
+        hooks = sorted(
+            t["offset"]
+            for t in p["hook_rules"].values()
+            if t["letter"] == cut["letter"]
+        )
+        require(
+            len(offsets) == len(hooks)
+            and all(abs(x - y) < 0.01 for x, y in zip(offsets, hooks)),
+            "平剖肢数或坐标不符",
+        )
     if "geometry" in p:
         from detail import geometry
 
@@ -226,11 +265,40 @@ def check(p, doc):
         )
     if p.get("hook_handles"):
         for h in p["hook_handles"]:
-            hooks = [q for q in live[h].virtual_entities() if q.dxftype() == "ARC"]
+            rule = p["hook_rules"][h]
+            pieces = list(live[h].virtual_entities())
+            require(
+                [e.dxftype() for e in pieces] == ["LINE", "ARC", "LINE", "ARC", "LINE"],
+                "弯钩段数错误",
+            )
+            for tail in [pieces[0], pieces[-1]]:
+                require(
+                    abs(
+                        tail.dxf.start.distance(tail.dxf.end) * rule["scale"]
+                        - rule["tail"]
+                    )
+                    < 0.01,
+                    "弯钩直段长度与设计不符",
+                )
+                if rule["angle"] == 180:
+                    require(
+                        abs(tail.dxf.start.x - tail.dxf.end.x) < 1e-5, "回折段不平行"
+                    )
+            hooks = pieces[1::2]
+            require(
+                abs(
+                    (hooks[0].dxf.center.x - rule["left"]) * rule["scale"]
+                    - rule["offset"]
+                )
+                < 0.01,
+                "剖面拉筋对应筋不符",
+            )
             require(
                 len(hooks) == 2
                 and all(
-                    math.isclose((q.dxf.end_angle - q.dxf.start_angle) % 360, 135)
+                    math.isclose(
+                        (q.dxf.end_angle - q.dxf.start_angle) % 360, rule["angle"]
+                    )
                     for q in hooks
                 ),
                 "弯钩圆弧不符",

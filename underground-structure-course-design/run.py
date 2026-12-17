@@ -102,6 +102,7 @@ def gate(p, r, folder, state):
                 "preview.png",
                 "title.png",
                 "section.png",
+                "review.png",
                 "book.docx",
                 "parameters.md",
                 "drawing.dxf",

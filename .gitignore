@@ -10,6 +10,7 @@
 !/.github/**/*.yml
 !/tools/
 !/tools/verify.py
+!/tools/quality.py
 !/underground-structure-course-design/
 !/underground-structure-course-design/**/
 !/underground-structure-course-design/**/*.md

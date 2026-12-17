@@ -123,9 +123,24 @@
       0,
       0
     ],
-    "node": null
+    "node": null,
+    "distribution": "auto",
+    "break_lines": true
   },
   "model_confirmed": false,
   "additional": [],
-  "appendix": []
+  "appendix": [],
+  "booklet": {
+    "style": "hand",
+    "order": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  }
 }

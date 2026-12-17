@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "underground-structure-course-design"
 SKILL = ROOT / NAME
 ASSETS = {
-    "project.json": "4e34d33e8b807476140112c610139d9bef03f151bf9b7f4b0822c5546bc49ec0",
+    "project.json": "cbc86c73071ec8e25416553cf354edff1a29c9a148ab6b0e98c057d4af38141d",
     "titleblock.json": "a1dfe4d2f0c5b6bec642e0b2887ef9d3139c905a652f856108066886965cc3d8",
     "titleblock.dxf": "e6740994b177bb56da3bfaa18aefd1737995066899d8a366244beb9661a65239",
 }
@@ -103,6 +103,8 @@ def smoke():
         for line in code.splitlines():
             if re.search(r"kN/m(?![²³])", line):
                 require("线荷载" in line, "Check linear load versus force")
+    from quality import validate
+    validate(SKILL)
     print("Synthetic checks passed")
 
 

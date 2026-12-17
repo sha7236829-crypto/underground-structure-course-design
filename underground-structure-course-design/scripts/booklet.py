@@ -1,5 +1,8 @@
 """从当前版计算记录构造可编辑手抄底稿。"""
 
+import re
+
+from course import need
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement
@@ -7,6 +10,43 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 from figures import NAMES, draw
 from sections import roles
+
+
+def order_for(p):
+    opt = p.get("booklet", {})
+    order = opt.get("order", list(range(1, 9)))
+    need(
+        sorted(order) == list(range(1, 9)) and order[0] == 1 and order[-1] == 8,
+        "章节次序须保留八章及首尾",
+    )
+    need(opt.get("style", "hand") in ("hand", "standard"), "选择 hand 或 standard")
+    return order
+
+
+def unit_guard(body):
+    for row in body.splitlines():
+        need(
+            not re.search(r"(?i)(?:mm[²2]|kN[·.⋅*]?m)\s*[/／]\s*m(?![m²³23])", row),
+            "请核对板带面积或弯矩单位",
+        )
+        if re.search(r"kN\s*[/／]\s*m(?![²³23])", row, re.I):
+            need(
+                "线荷载" in row
+                and not re.search(r"(?:剪力|轴力|[VN](?:_?d)?\s*=)[^，。]*kN\s*[/／]\s*m(?![²³23])", row),
+                "请区别线荷载和板带内力",
+            )
+
+
+def formal_source(p):
+    s = p.get("booklet", {}).get("basis") or p["source"]
+    parts = re.split(r"[；;\n]", s)
+    kept = [
+        t.strip()
+        for t in parts
+        if t.strip() and not re.search("往届|以往课|历届|同学|学长|格式参考", t)
+    ]
+    need(kept, "请在 booklet.basis 单列本题依据，不含样例")
+    return "；".join(kept)
 
 
 def render(p, r, folder, path):
@@ -42,7 +82,17 @@ def render(p, r, folder, path):
         x.paragraph_format.line_spacing = 1.14
         fmt(x.add_run(str(t)), size, bold)
 
+    order = order_for(p)
+    hand = p.get("booklet", {}).get("style", "hand") == "hand"
+    nums = "一二三四五六七八"
+    groups = {}
+
     def head(title):
+        if title[0] in nums:
+            k = nums.index(title[0]) + 1
+            # 记录章节开始之前的边界，连同其分页符一起移动。
+            groups.setdefault(k, len(d._element.body) - 1)
+            title = nums[order.index(k)] + title[1:]
         if len(d.paragraphs):
             d.add_page_break()
         x = d.add_heading("", level=1)
@@ -95,10 +145,14 @@ def render(p, r, folder, path):
     ft._p.append(f)
     head("一、设计任务与计算条件")
     line(p["title"], 14, True)
-    line("本计算按结构纵向 1 m 宽板带计算。内力按该 1 m 板带计，剪力 V、轴力 N 用 kN，弯矩 M 用 kN·m；钢筋面积按该 1 m 板带计，用 mm²。")
+    line(
+        "本计算按结构纵向 1 m 宽板带计算。内力按该 1 m 板带计，剪力 V、轴力 N 用 kN，弯矩 M 用 kN·m；钢筋面积按该 1 m 板带计，用 mm²。"
+    )
     line("分组 " + p["group"] + "。选取" + p["member"] + "进行配筋复核。" + p["scope"])
-    line("原始依据　" + p["source"])
-    line("模型　" + "，".join(p["assumptions"].values()))
+    line("设计依据　" + formal_source(p))
+    line("计算模型　取闭合刚架中心线，四角刚接。杆长由净尺寸与两端半厚相加。")
+    for i, key in enumerate(("frame", "contact", "corners"), 1):
+        line(f"（{i}）" + p["assumptions"][key], 10)
     line("几何以地表到顶板顶面计埋深。面荷载 q 用 kPa。")
     table(
         [
@@ -121,7 +175,7 @@ def render(p, r, folder, path):
     )
     for z in p["combinations"]:
         line(z["name"] + "　" + z["source"], 10)
-    for item in p["decisions"]:
+    for item in [] if hand else p["decisions"]:
         line(
             "变更　"
             + " / ".join(item[k] for k in ["issue", "choice", "basis", "impact"]),
@@ -161,7 +215,16 @@ def render(p, r, folder, path):
         "平均总反力 = 竖向总力/(B × 1 m)，底板净载扣板自重。异厚墙按投影后力矩平衡调整反力斜率。"
     )
     table(
-        [["工况", "顶载(kPa)", "总竖力(kN)", "平均反力(kPa)", "净底左(kPa)", "净底右(kPa)"]]
+        [
+            [
+                "工况",
+                "顶载(kPa)",
+                "总竖力(kN)",
+                "平均反力(kPa)",
+                "净底左(kPa)",
+                "净底右(kPa)",
+            ]
+        ]
         + [
             [z["name"]]
             + [
@@ -188,6 +251,8 @@ def render(p, r, folder, path):
         10,
     )
     head("四、整框架分析与独立复算")
+    if hand:
+        line("（1）坐标、自由度与杆件刚度", 11, True)
     line(
         "顺时针 A→B→D→C→A，各杆局部横向指向内部。截面内侧受拉为正，轴力受压为正。略轴向变形；以底板为横移基准，保留相对侧移。"
     )
@@ -211,7 +276,8 @@ def render(p, r, folder, path):
         "解　" + "，".join(f"{x:.6g}" for x in base["solution"]) + "（rad，末项 m）", 10
     )
     line(
-        "另从原题重建荷载，以四角截面弯矩为未知量，约束侧向合力平衡，令 Σ∫M²/(2EI) ds 最小。"
+        ("（2）独立复算　" if hand else "")
+        + "另从原题重建荷载，以四角截面弯矩为未知量，约束侧向合力平衡，令 Σ∫M²/(2EI) ds 最小。"
     )
     table(
         [["工况", "最大弯矩差(kN·m)", "节点残差"]]
@@ -276,7 +342,9 @@ def render(p, r, folder, path):
     line(
         f"αs = |M|×10⁶/(α₁ fc b h₀²)，ξ=1−√(1−2αs)，As,需 = α₁ fc b h₀ ξ/fy。α₁={s['alpha1']}，fc={s['fc']} MPa，fy={s['fy']} MPa，ξb={s['xi_b']}。"
     )
-    for face in D["faces"]:
+    for idx, face in enumerate(D["faces"], 1):
+        if hand:
+            line(f"（{idx}）{face['face']}受力筋", 11, True)
         line(
             f"{face['face']}　h₀={face['h0']:g} mm，实配 {face['area']:.1f}，最小 {face['minimum']:.1f}，另一方向 {face['other']:.1f} mm²。",
             10,
@@ -306,6 +374,10 @@ def render(p, r, folder, path):
     )
     line("加筋贡献仅在有效肢数及构造已确认时计入。每区取净段剪力幅值包络并核给定上限。")
     for z in v["zones"]:
+        if z["spec"]:
+            from hooks import hook_note
+
+            line(z["name"] + "　" + hook_note(z), 10)
         line(
             f"{z['name']}  {z['start_mm']}～{z['end_mm']} mm，{z['spec'] or '无附加筋'}。{z['note']}，依据 {z['source']}。",
             10,
@@ -350,6 +422,9 @@ def render(p, r, folder, path):
     line(
         "承载、沉降、防水及其他专项以任务范围和另附依据为准。接触脱开、额外作用、非本模型支承需另算。手抄前核对图表、符号及本人选择。"
     )
+    groups[8] = len(d._element.body) - 1
+    if order[-2] != 7:
+        d.add_page_break()
     line("八、设计结果与出图数据", 15, True)
     table([["部位 / 属性", "本人取值"]] + list(roles(p).items()))
     line(
@@ -362,4 +437,16 @@ def render(p, r, folder, path):
         head("附录 " + str(num) + "　" + extra["title"])
         for para in extra["paragraphs"]:
             line(para)
+    body = d._element.body
+    if order != list(range(1, 9)):
+        blocks = list(body)[:-1]
+        for n in order:
+            for el in blocks[groups[n] : groups.get(n + 1, len(blocks))]:
+                body.remove(el)
+                body.insert(len(body) - 1, el)
+    caption = 0
+    for x in d.paragraphs:
+        if x.text.startswith("图 ") and x.runs:
+            caption += 1
+            x.runs[0].text = re.sub(r"^图 \d+", "图 " + str(caption), x.runs[0].text)
     d.save(path)

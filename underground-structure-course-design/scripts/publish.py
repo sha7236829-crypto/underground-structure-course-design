@@ -48,14 +48,31 @@ def draw(p, r, folder):
                 folder / (name + ".png")
             )
 
+        # 只裁本版预览，避免继承旧图。按实际数量组合分区。
+        boxes = list(plan["review_boxes"].items())
+        sheet = Image.new("RGB", (1800, 480 * ((len(boxes) + 1) // 2)), "white")
+        for idx, (label, rect) in enumerate(boxes):
+            tile = im.crop(tuple(round(i * im.width / 420) for i in rect)).convert(
+                "RGB"
+            )
+            tile.thumbnail((884, 460))
+            sheet.paste(tile, (idx % 2 * 900 + 8, idx // 2 * 480 + 8))
+        sheet.save(folder / "review.png")
+
 
 def verify_book(p, r, folder):
+    from booklet import order_for, unit_guard
     from docx import Document
     from figures import NAMES
 
     f = folder / "book.docx"
     doc = Document(f)
     body = "\n".join(q.text for q in doc.paragraphs)
+    unit_guard(
+        body
+        + "\n"
+        + "\n".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
+    )
     for k in "一二三四五六七八":
         need(k + "、" in body, "缺少章节 " + k)
     for term in ["h₀", "ψ", "M=", "EI", "复算", "剪力", "材料"]:
@@ -63,15 +80,27 @@ def verify_book(p, r, folder):
     captions = [q.text for q in doc.paragraphs if q.text.startswith("图 ")]
     need(len(doc.inline_shapes) == len(captions) == 8, "缺少八幅图或图题")
     images = []
-    for n, (x, title) in enumerate(zip(doc.inline_shapes, NAMES), 1):
+    order = order_for(p)
+    picture_ids = [
+        i
+        for ch in order
+        for i in {2: [1, 2], 3: [3], 4: [4, 5, 6], 5: [7, 8]}.get(ch, [])
+    ]
+    for n, (x, i) in enumerate(zip(doc.inline_shapes, picture_ids), 1):
+        title = NAMES[i - 1]
         rel = x._inline.graphic.graphicData.pic.blipFill.blip.embed
         token = hashlib.sha256(doc.part.related_parts[rel].blob).hexdigest()
         need(
-            token == sha(folder / f"fig{n}.png")
+            token == sha(folder / f"fig{i}.png")
             and captions[n - 1].startswith(f"图 {n}　{title}"),
             "图片或图题与本版不一致",
         )
         images.append(token)
+    from hooks import hook_note
+
+    for z in p["design"]["zones"]:
+        if z["spec"]:
+            need(z["name"] + "　" + hook_note(z) in body, "计算书弯钩说明不符")
     need(len(set(images)) == 8, "有重复插图")
     table = [[c.text for c in row.cells] for row in doc.tables[-1].rows][1:]
     need(
@@ -90,6 +119,8 @@ def verify_dxf(p, r, folder):
     plan = load(folder / "mapping.json")
     check.check(plan, doc)
     expected, ref = detail.build(v)
+    for key in ("hook_rules", "cuts", "representation"):
+        need(ref[key] == plan[key], "本版剖切、钩形或画法记录改变")
     need(ref["geometry"] == plan["geometry"], "钢筋位置与本版不一致")
 
     def labels(doc):
