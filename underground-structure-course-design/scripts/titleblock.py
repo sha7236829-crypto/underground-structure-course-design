@@ -11,6 +11,13 @@ from ezdxf.enums import TextEntityAlignment
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets/titleblock.json"
 
+# 图框与图签墨线常量（纸面 mm，明显细于钢筋线：分布筋 0.39 mm、主筋/拉筋环 0.58 mm）
+FRAME_OUTER_WIDTH = 0.16   # 外裁切框（DXF 线宽 0.25 mm）
+FRAME_INNER_WIDTH = 0.28   # 内图框与图签外框（DXF 线宽 0.50 mm）
+FRAME_GRID_WIDTH = 0.18    # 图签内部分隔线（DXF 线宽 0.35 mm）
+FRAME_LAYER_LW = 35
+TITLE_LAYER_LW = 18
+
 
 def scales(views):
     need(isinstance(views, dict) and views, "缺实际视图比例")
@@ -41,7 +48,7 @@ def stamp(m, w, h, title, views, *, blank=False):
     )
     data = json.loads(TEMPLATE.read_text(encoding="utf8"))
     d = m.doc
-    for layer, lw in [("FRAME", 25), ("TITLE", 18)]:
+    for layer, lw in [("FRAME", FRAME_LAYER_LW), ("TITLE", TITLE_LAYER_LW)]:
         if layer not in d.layers:
             d.layers.add(layer)
         d.layers.get(layer).dxf.lineweight = lw
@@ -55,16 +62,27 @@ def stamp(m, w, h, title, views, *, blank=False):
         return (x + (w - 420 if x > 10 else 0), y + (h - 297 if y > 55 else 0))
 
     for points, close, lw in data["polylines"]:
+        cw = FRAME_INNER_WIDTH if lw >= 50 else FRAME_OUTER_WIDTH
         m.add_lwpolyline(
             [xy(*pt) for pt in points],
             close=close,
-            dxfattribs={"layer": "FRAME", "lineweight": lw},
+            dxfattribs={"layer": "FRAME", "lineweight": lw, "const_width": cw},
         )
     for x, y, u, v, lw in data["lines"]:
-        m.add_line(xy(x, y), xy(u, v), dxfattribs={"layer": "FRAME", "lineweight": lw})
+        m.add_lwpolyline(
+            [xy(x, y), xy(u, v)],
+            close=False,
+            dxfattribs={
+                "layer": "FRAME",
+                "lineweight": lw,
+                "const_width": FRAME_GRID_WIDTH,
+            },
+        )
     for x, y, height, width, t in data["text"]:
         m.add_text(
-            t.format(title=title, scale=scale),
+            ""
+            if (not blank and t in ("[学号]", "[制图人]", "[审核人]"))
+            else t.format(title=title, scale=scale),
             height=height,
             dxfattribs={"layer": "TITLE", "style": "SONG", "width": width},
         ).set_placement(xy(x, y), align=TextEntityAlignment.MIDDLE_CENTER)
@@ -79,7 +97,14 @@ def stamp(m, w, h, title, views, *, blank=False):
             if e.dxf.layer == "TITLE"
             or (
                 e.dxf.layer == "FRAME"
-                and (e.dxftype() == "LINE" or e.closed and e.dxf.lineweight == 50)
+                and (
+                    e.dxf.lineweight == 35
+                    or (
+                        e.dxftype() == "LWPOLYLINE"
+                        and e.closed
+                        and e.dxf.lineweight == 50
+                    )
+                )
             )
         ]
     )
@@ -124,7 +149,7 @@ def verify(d, sheet, title, views):
         and style.dxf.width == 1,
         "图签字体已改",
     )
-    for name, lw in [("FRAME", 25), ("TITLE", 18)]:
+    for name, lw in [("FRAME", FRAME_LAYER_LW), ("TITLE", TITLE_LAYER_LW)]:
         layer = d.layers.get(name)
         need(
             layer.is_on()

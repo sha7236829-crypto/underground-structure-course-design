@@ -205,28 +205,42 @@ def check(p, doc):
         == {c["letter"] for c in p["cuts"]},
         "剖切编号缺失",
     )
-    for cut in p.get("cuts", []):
-        arrow, wing, pointer = [live[cut[k]].dxf for k in ("arrow", "wing", "pointer")]
-        axis = int(cut["wall"])
-        sign = 1 if axis else -1
-        tip = arrow.end
-        require(
-            abs(tip[axis] - cut["axis"]) < 1e-5
-            and tip.isclose(wing.end)
-            and abs(wing.start[axis] - cut["axis"]) < 1e-5,
-            "剖切位置偏移",
-        )
-        require(
-            sign * (tip[axis] - arrow.start[axis]) > 0
-            and abs(tip[1 - axis] - arrow.start[1 - axis]) < 1e-6
-            and pointer.vtx0.isclose(tip)
-            and all(
-                sign * (tip[axis] - v[axis]) > 0 for v in (pointer.vtx1, pointer.vtx2)
-            ),
-            "投影方向反转",
-        )
-        require(live[cut["label"]].dxf.text == cut["letter"], "剖切编号不符")
-        row = [live[h].dxf.center for h in cut["marks"]]
+    def circle(h):
+        e=live[h]
+        require(e.dxftype()=="LWPOLYLINE" and e.closed and len(e)==2 and abs(e.dxf.const_width-.58)<1e-6 and all(q[4]==1 for q in e),"位置圈须为加粗圆环")
+        return tuple((e[0][j]+e[1][j])/2 for j in (0,1))
+    for face,h in p["rings"]:
+        xy=circle(h)
+        for side,key,wall in p["crossbars"]:
+            if face!=side:continue
+            bar=live[key]
+            axis=int(wall)
+            radius=abs(live[h][0][0]-live[h][1][0])/2
+            require(abs(xy[axis]-bar[1][axis])>radius+.29+bar.dxf.const_width/2,"拉筋圈与分布筋重合，重选代表排位")
+    for cut in p["cuts"]:
+        axis=int(cut["wall"])
+        if not cut.get("implicit"):
+            arrow, wing, pointer = [live[cut[k]].dxf for k in ("arrow", "wing", "pointer")]
+    
+            sign = 1 if axis else -1
+            tip = arrow.end
+            require(
+                abs(tip[axis] - cut["axis"]) < 1e-5
+                and tip.isclose(wing.end)
+                and abs(wing.start[axis] - cut["axis"]) < 1e-5,
+                "剖切位置偏移",
+            )
+            require(
+                sign * (tip[axis] - arrow.start[axis]) > 0
+                and abs(tip[1 - axis] - arrow.start[1 - axis]) < 1e-6
+                and pointer.vtx0.isclose(tip)
+                and all(
+                    sign * (tip[axis] - v[axis]) > 0 for v in (pointer.vtx1, pointer.vtx2)
+                ),
+                "投影方向反转",
+            )
+            require(live[cut["label"]].dxf.text == cut["letter"], "剖切编号不符")
+        row = [circle(h) for h in cut["marks"]]
         require(all(abs(pt[axis] - cut["axis"]) < 1e-5 for pt in row), "剖切未穿过拉筋")
         offsets = sorted((pt[1 - axis] - cut["origin"]) * cut["scale"] for pt in row)
         hooks = sorted(
@@ -251,7 +265,7 @@ def check(p, doc):
             p.get("plan_marks")
             and all(
                 h in live
-                and live[h].dxftype() == "CIRCLE"
+                and live[h].dxftype() == "LWPOLYLINE"
                 and live[h].dxf.layer == "REBAR"
                 for h in p["plan_marks"]
             ),
@@ -303,18 +317,32 @@ def check(p, doc):
                 ),
                 "弯钩圆弧不符",
             )
-            for q in hooks:
-                require(
-                    any(
-                        e.dxftype() == "CIRCLE"
-                        and q.dxf.center.isclose(e.dxf.center)
+            def wraps_bar(e):
+                if (
+                    e.dxf.layer == "REBAR"
+                    and e.dxftype() == "LWPOLYLINE"
+                    and e.closed
+                    and len(e) == 2
+                    and e.dxf.const_width > 0
+                    and all(pt[4] == 1 for pt in e)
+                ):
+                    cx = (e[0][0] + e[1][0]) / 2
+                    cy = (e[0][1] + e[1][1]) / 2
+                    r = math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) / 2
+                    return (
+                        math.isclose(q.dxf.center.x, cx, abs_tol=1e-5)
+                        and math.isclose(q.dxf.center.y, cy, abs_tol=1e-5)
                         and math.isclose(
                             q.dxf.radius - live[h].dxf.const_width / 2,
-                            e.dxf.radius,
+                            r,
                             abs_tol=1e-6,
                         )
-                        for e in es
-                    ),
+                    )
+                return False
+
+            for q in hooks:
+                require(
+                    any(wraps_bar(e) for e in es),
                     "弯钩未包绕实际主筋",
                 )
     return facts

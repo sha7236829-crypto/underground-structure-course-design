@@ -12,6 +12,9 @@ except ImportError as exc:
 
 from course import known, need, number
 
+# 构件混凝土轮廓线墨线常量（纸面 mm，明显细于钢筋线 0.39/0.58 mm）
+STRUCT_LINE_WIDTH = 0.25
+
 MEMBERS = {
     "顶板": ("上面", "下面", "净跨", "左墙内面", "右墙内面"),
     "底板": ("上面", "下面", "净跨", "左墙内面", "右墙内面"),
@@ -127,13 +130,14 @@ def validate(v):
     return names
 
 
-def choose(length, space, requested=None):
-    for den in (
-        [requested]
-        if requested is not None
-        else [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100]
-    ):
-        need(number(den) and den > 0, "比例无效")
+def choose(length, space, requested=None, limit=None):
+    if requested is not None:
+        need(number(requested) and requested > 0, "比例无效")
+        cap = space if limit is None else limit
+        if length / requested <= cap:
+            return requested
+        raise ValueError("当前比例放不下，重选布局")
+    for den in [5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 50, 60, 75, 80, 100, 125, 150]:
         if length / den <= space:
             return den
     raise ValueError("当前比例放不下，重选布局")
@@ -155,6 +159,10 @@ def build(v):
         ),
         1,
         v.get("scale"),
+        limit=max(
+            (195 / 137) if wall else (350 / 180),
+            (100 / 42) if wall else (90 / 27),
+        ),
     )
     ds = choose(
         max(
@@ -163,8 +171,9 @@ def build(v):
         ),
         1,
         v.get("section_scale"),
+        limit=max(240 / 130, 140 / 68) if v["layout"] == "personal" else 1,
     )
-    need(length / s >= 80 and width / ds >= 35 and h / ds >= 11, "视图过小，需重新排图")
+    need(length / s >= 55 and width / ds >= 25 and h / ds >= 8, "视图过小，需重新排图")
     need(
         all(spec(f[k])[1] / s >= 0.9 for f in v["faces"] for k in ("along",)),
         "主筋过密，先放大视图或合理缩短展示带，不改设计间距",
@@ -172,12 +181,12 @@ def build(v):
     d = cad.new(v.get("font", "simhei.ttf"))
     m = d.modelspace()
     for layer, lw in [
-        ("FRAME", 50),
+        ("FRAME", titleblock.FRAME_LAYER_LW),
         ("STRUCT", 35),
         ("REBAR", 50),
         ("DIM", 18),
         ("TEXT", 18),
-        ("TITLE", 25),
+        ("TITLE", titleblock.TITLE_LAYER_LW),
     ]:
         d.layers.get(layer).dxf.lineweight = lw
     p = dict(
@@ -216,12 +225,23 @@ def build(v):
         return cad.label(m, (x, y), value, height, layer).dxf.handle
 
     def line(a, b, layer="DIM"):
-        m.add_line(a, b, dxfattribs={"layer": layer})
+        if layer == "STRUCT":
+            m.add_lwpolyline(
+                [a, b],
+                dxfattribs={
+                    "layer": "STRUCT",
+                    "lineweight": 35,
+                    "const_width": STRUCT_LINE_WIDTH,
+                },
+            )
+        else:
+            m.add_line(a, b, dxfattribs={"layer": layer})
 
     def box(x, y, r, t, layer="STRUCT"):
-        m.add_lwpolyline(
-            [(x, y), (r, y), (r, t), (x, t)], close=True, dxfattribs={"layer": layer}
-        )
+        attrs = {"layer": layer}
+        if layer == "STRUCT":
+            attrs.update(lineweight=35, const_width=STRUCT_LINE_WIDTH)
+        m.add_lwpolyline([(x, y), (r, y), (r, t), (x, t)], close=True, dxfattribs=attrs)
 
     def dim(name, x, y, pos, scale, value, vert=False):
         key = cad.measure(m, x, y, pos, scale, vert)
@@ -272,7 +292,10 @@ def build(v):
             for row in inset[group]:
                 pts = [nodepoint(q) for q in row]
                 need(len(set(pts)) >= 2, "节点线段为空")
-                m.add_lwpolyline(pts, dxfattribs={"layer": layer})
+                attrs = {"layer": layer}
+                if layer == "STRUCT":
+                    attrs.update(lineweight=35, const_width=STRUCT_LINE_WIDTH)
+                m.add_lwpolyline(pts, dxfattribs=attrs)
         need(inset["callouts"], "节点缺少引注")
         for a in inset["callouts"]:
             tip, elbow = map(nodepoint, (a["target"], a["elbow"]))
@@ -304,16 +327,6 @@ def build(v):
             f"{i + 1}.  " + note,
             2.6,
             112 if inset else 220,
-        )
-    if inset:
-        text(191, 15, "净段与局部节点须对照本人计算书复核。", 2.4, 139)
-    else:
-        text(
-            124,
-            15,
-            "仅表达净段，端部连接、锚固及未示构造另核。",
-            2.4,
-            220,
         )
     if v["layout"] == "personal":
         p["design_reason"] = v["design_reason"]

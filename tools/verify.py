@@ -14,7 +14,7 @@ SKILL = ROOT / NAME
 ASSETS = {
     "project.json": "cbc86c73071ec8e25416553cf354edff1a29c9a148ab6b0e98c057d4af38141d",
     "titleblock.json": "a1dfe4d2f0c5b6bec642e0b2887ef9d3139c905a652f856108066886965cc3d8",
-    "titleblock.dxf": "e6740994b177bb56da3bfaa18aefd1737995066899d8a366244beb9661a65239",
+    "titleblock.dxf": "8b5270b8b08aaafceeed8fd85cb7bc7da67596f758c7b96e8795e5e5b56f40fa",
 }
 SENSITIVE = re.compile(
     r"(?i)(?:[a-z]:[\\/]users[\\/]|/home/[^/]+/|wxid_[\da-z]+|"

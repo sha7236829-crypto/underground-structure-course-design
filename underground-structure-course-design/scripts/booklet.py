@@ -49,6 +49,107 @@ def formal_source(p):
     return "；".join(kept)
 
 
+def internal_tables(cases):
+    # 并列同一位置。另一工况在此处没有驻点时，按该工况的分段荷载积分。
+    from math import isclose
+    from model import integ
+
+    for j in range(0, len(cases), 2):
+        pair = cases[j : j + 2]
+        rows = []
+        for k in range(4):
+            members = [case["rows"][k] for case in pair]
+            r = members[0]
+            start, end = (v[0] for v in r["ends"])
+            left, right = r["sections"][0][0], r["sections"][-1][0]
+            names = [
+                ["左节点", "左支座边", "跨中", "右支座边", "右节点"],
+                ["墙顶节点", "顶板底面", "墙中", "底板顶面", "墙底节点"],
+                ["右节点", "右支座边", "跨中", "左支座边", "左节点"],
+                ["墙底节点", "底板顶面", "墙中", "顶板底面", "墙顶节点"],
+            ][k]
+            raw_xs = sorted(t[0] for m in members for t in m["ends"] + m["sections"])
+            xs = []
+            for x in raw_xs:
+                if not xs or not isclose(x, xs[-1], abs_tol=1e-8):
+                    xs.append(x)
+            for x in xs:
+                label = next(
+                    (
+                        n
+                        for pos, n in zip(
+                            [start, left, (left + right) / 2, right, end], names
+                        )
+                        if isclose(pos, x, abs_tol=1e-8)
+                    ),
+                    None,
+                )
+                vals = []
+                for case, m in zip(pair, members):
+                    points = m["ends"] + m["sections"]
+                    hit = next(
+                        (v for v in points if isclose(v[0], x, abs_tol=1e-8)), None
+                    )
+                    if hit:
+                        _, moment, shear, axial = hit
+                    else:
+                        # 两内边之间轴力为常量或随墙自重线性变化，与 model.py 一致。
+                        _, m0, v0, _ = m["ends"][0]
+                        q, qm = integ(case["load"]["lines"][k], x)
+                        moment, shear = m0 + v0 * x - qm, v0 - q
+                        nl, nr = m["sections"][0][3], m["sections"][-1][3]
+                        frac = min(1.0, max(0.0, (x - left) / (right - left)))
+                        axial = nl + (nr - nl) * frac
+                    if abs(shear) < 1e-6 and not label:
+                        label = "剪力零点"
+                    vals.extend(
+                        f"{v:.2f}".replace("-0.00", "0.00")
+                        for v in (moment, abs(shear), axial)
+                    )
+                rows.append([r["name"], label or "荷载折点", f"{x:.3f}", *vals])
+        yield [c["name"] for c in pair], rows
+
+
+def force_table(d,names,rows):
+    t=d.add_table(rows=0,cols=3+3*len(names))
+    t.alignment=WD_TABLE_ALIGNMENT.CENTER
+    t.autofit=False
+    widths=[14,21,14]+[19]*3*len(names)
+    for col,w in zip(t.columns,widths): col.width=Mm(w)
+    borders=OxmlElement("w:tblBorders")
+    for edge in ("top","left","bottom","right","insideH","insideV"):
+        el=OxmlElement("w:"+edge)
+        for k,v in dict(val="single",sz="4",color="666666").items():el.set(qn("w:"+k),v)
+        borders.append(el)
+    t._tbl.tblPr.append(borders)
+    headers=[["构件","截面位置","x"]+sum(([n,"",""] for n in names),[]),["","",""]+["M","|V|","N"]*len(names)]
+    for i,values in enumerate(headers+rows):
+        row=t.add_row()
+        pr=row._tr.get_or_add_trPr()
+        pr.append(OxmlElement("w:cantSplit"))
+        if i<2:pr.append(OxmlElement("w:tblHeader"))
+        for cell,w,v in zip(row.cells,widths,values):
+            cell.width=Mm(w)
+            cell.vertical_alignment=1
+            para=cell.paragraphs[0]
+            para.alignment=1
+            para.paragraph_format.space_after=para.paragraph_format.space_before=Pt(1)
+            run=para.add_run(v)
+            run.font.name="Times New Roman"
+            run._element.rPr.rFonts.set(qn("w:eastAsia"),"宋体")
+            run.font.size=Pt(9)
+            run.bold=i<2
+            if i<2:
+                shade=OxmlElement("w:shd")
+                shade.set(qn("w:fill"),"EEEEEE")
+                cell._tc.get_or_add_tcPr().append(shade)
+    for i in range(len(names)):t.cell(0,3+i*3).merge(t.cell(0,5+i*3))
+    for i in range(3):t.cell(0,i).merge(t.cell(1,i))
+    for cell in t.rows[0].cells:
+        for q in cell.paragraphs[1:]:
+            if not q.text:q._p.getparent().remove(q._p)
+
+
 def render(p, r, folder, path):
     a = r["geo"]
     C = r["cases"]
@@ -68,10 +169,10 @@ def render(p, r, folder, path):
     page.bottom_margin = Mm(20)
 
     def fmt(run, size=11, bold=False, color="152B38"):
-        run.font.name = "Cambria"
+        run.font.name = "Times New Roman"
         run.font.size = Pt(size)
         run.bold = bold
-        run.font.color.rgb = RGBColor.from_string(color)
+        run.font.color.rgb = RGBColor.from_string("000000" if color!="FFFFFF" else "FFFFFF")
         run._element.rPr.rFonts.set(
             qn("w:eastAsia"), "宋体" if not bold else "微软雅黑"
         )
@@ -102,6 +203,7 @@ def render(p, r, folder, path):
     def table(rows):
         t = d.add_table(rows=0, cols=len(rows[0]))
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        t.style="Table Grid"
         for j, row in enumerate(rows):
             cells = t.add_row().cells
             for k, c in enumerate(cells):
@@ -109,13 +211,13 @@ def render(p, r, folder, path):
                 fill = OxmlElement("w:shd")
                 fill.set(
                     qn("w:fill"),
-                    "15555F" if not j else ("EDF4F4" if j % 2 else "F6F8FA"),
+                    "EEEEEE" if not j else "FFFFFF",
                 )
                 cell.append(fill)
                 x = c.paragraphs[0]
                 x.paragraph_format.space_after = Pt(3)
                 x.paragraph_format.space_before = Pt(3)
-                fmt(x.add_run(str(row[k])), 9.5, not j, "FFFFFF" if not j else "16313C")
+                fmt(x.add_run(str(row[k])), 9.5, not j, "000000")
         line("", 5)
 
     def pic(n, w=145):
@@ -129,21 +231,12 @@ def render(p, r, folder, path):
         extra = " · " + name if n in [3, 5, 6] else ""
         fmt(x.add_run(f"图 {n}　{NAMES[n - 1]}" + extra), 10, True, "125D63")
 
-    fmt(
-        page.header.paragraphs[0].add_run(
-            "地下结构设计　 /　" + p["member"] + "　　" + r["id"] + "　　课程复核底稿"
-        ),
-        9,
-        True,
-        "125D63",
-    )
     ft = page.footer.paragraphs[0]
-    ft.alignment = 2
-    fmt(ft.add_run("仅供课程学习　 ·　 "), 9)
+    ft.alignment = 1
     f = OxmlElement("w:fldSimple")
     f.set(qn("w:instr"), "PAGE")
     ft._p.append(f)
-    head("一、设计任务与计算条件")
+    head("一、设计名称、内容与依据")
     line(p["title"], 14, True)
     line(
         "本计算按结构纵向 1 m 宽板带计算。内力按该 1 m 板带计，剪力 V、轴力 N 用 kN，弯矩 M 用 kN·m；钢筋面积按该 1 m 板带计，用 mm²。"
@@ -181,7 +274,7 @@ def render(p, r, folder, path):
             + " / ".join(item[k] for k in ["issue", "choice", "basis", "impact"]),
             10,
         )
-    head("二、几何尺寸与地下水")
+    head("二、设计资料与横断面尺寸")
     line(
         f"外宽 B = {a['w']} + {a['l']} + {a['r']} = {a['B']:g} m，外高 D = {a['h']} + {a['t']} + {a['b']} = {a['D']:g} m。"
     )
@@ -196,7 +289,7 @@ def render(p, r, folder, path):
     line(
         "墙杆上载荷取轴线深度。水位穿过杆件时分段计算。板墙角块按外包范围校核，竖向墙重仅计净高。"
     )
-    head("三、荷载与平衡")
+    head("三、荷载计算及组合")
     soil = p["soil"]
     wc = p["concrete"]["gamma"]
     line(
@@ -250,7 +343,8 @@ def render(p, r, folder, path):
         f"按 {name}，顶面荷载为 {q['roof']:.3f} kPa，总竖力 {q['total']:.3f} kN 除以 {a['B']:g} m 与 1 m 的乘积得 {q['mean']:.3f} kPa。两墙净高重分别为 {q['weights'][0]:.3f}、{q['weights'][1]:.3f} kN。",
         10,
     )
-    head("四、整框架分析与独立复算")
+    head("四、结构内力计算")
+    line(str(order.index(4)+1)+".1 闭合刚架模型",11,True)
     if hand:
         line("（1）坐标、自由度与杆件刚度", 11, True)
     line(
@@ -284,6 +378,7 @@ def render(p, r, folder, path):
         + [[z["name"], f"{z['difference']:.2e}", f"{z['residual']:.2e}"] for z in C]
     )
     head("四、杆端与截面弯矩（续）")
+    line(str(order.index(4)+1)+".2 位移法求解基本组合内力",11,True)
     line(
         "局部坐标 x 自杆起点，本节 w 为杆上线荷载（kN/m），V=−e₀−∫w ds，M=e₁−e₀x−∫w(s)(x−s)ds。下图弯矩单位 kN·m，绘于受拉侧。"
     )
@@ -292,41 +387,20 @@ def render(p, r, folder, path):
         10,
     )
     pic(5, 128)
-    pic(6, 128)
-    table(
-        [["杆件", "EI", "固定端始", "固定端末", "节点始", "节点末"]]
-        + [
-            [row["name"]]
-            + [
-                f"{val:.2f}"
-                for val in (
-                    row["EI"],
-                    row["fixed"][1],
-                    -row["fixed"][3],
-                    row["ends"][0][1],
-                    row["ends"][1][1],
-                )
-            ]
-            for row in base["rows"]
-        ]
-    )
-    for z in C:
-        head("四、" + z["name"] + " · 控制截面")
-        line(
-            "截面从中心线起点量取，x 以 m 计。M 为 kN·m，V 和 N 为 kN。表列端点、支座边、净段中点、载荷折点及区内极值候选。"
-        )
-        line(
-            "墙顶轴线向下距离 / 侧压　"
-            + "，".join(f"{x:.3f} m / {y:.3f} kPa" for x, y in z["load"]["lines"][1]),
-            10,
-        )
-        rows = [["杆件", "x (m)", "M (kN·m)", "V (kN)", "N (kN)"]]
-        for rr in z["rows"]:
-            for vals in [rr["ends"][0]] + rr["sections"] + [rr["ends"][1]]:
-                rows.append([rr["name"]] + [f"{t:.3f}" for t in vals])
-        table(rows)
-        line("角点复算 M（kN·m）　" + "，".join(f"{m:.3f}" for m in z["alternate"]), 10)
-    head("五、" + p["member"] + "配筋与受剪")
+    for case in C:
+        line(case["name"]+"　角点复算 M（kN·m）　"+"，".join(f"{m:.3f}" for m in case["alternate"]),10)
+    for j,(names,rows) in enumerate(internal_tables(C)):
+        d.add_page_break()
+        line(str(order.index(4)+1)+".3 控制截面内力"+("（续）" if j else ""),13,True)
+        line("结构纵向 1 m 板带。M 用 kN·m，|V|、N 用 kN。内侧受拉为正，轴力受压为正。",10)
+        line("x 自杆件起点沿轴线量取（m）。顶板 A→B，右墙 B→D，底板 D→C，左墙 C→A。",10)
+        force_table(d,names,rows)
+    pic(6,116)
+    d.add_page_break()
+    line(str(order.index(4)+1)+".4 "+p["member"]+"弯矩包络与正常使用组合",13,True)
+    pic(7,140)
+    line(nums[order.index(5)]+"、" + p["member"] + "配筋与受剪",15,True)
+    groups[5]=len(d._element.body)-2
     line(
         "材料与假设　"
         + s["basis"]
@@ -382,9 +456,8 @@ def render(p, r, folder, path):
             f"{z['name']}  {z['start_mm']}～{z['end_mm']} mm，{z['spec'] or '无附加筋'}。{z['note']}，依据 {z['source']}。",
             10,
         )
-    head("五、控制包络与净段剪力（续）")
-    pic(7, 143)
-    pic(8, 143)
+    head("五、净段剪力（续）")
+    pic(8, 110)
     head("六、裂缝宽度与控制工况")
 
     line(
@@ -409,7 +482,8 @@ def render(p, r, folder, path):
                     f"{face['face']}代入：w={s['alpha_cr']}×{t['psi']:.4f}×{t['stress']:.2f}/{s['Es']}×(1.9×{t['cs']:.2f}+0.08×d/{t['rho']:.5f})={t['w']:.3f} mm。",
                     10,
                 )
-    head("七、其他验算与课程边界")
+    groups[7]=len(d._element.body)-1
+    line(nums[order.index(7)]+"、其他验算与课程边界",15,True)
     line(
         f"给定水位的基底水浮力标准值 γw max(0,z+D−u) B × 1 m = {q['uplift']:.3f} kN。该值不等于完整抗浮验算。"
     )
@@ -423,10 +497,22 @@ def render(p, r, folder, path):
         "承载、沉降、防水及其他专项以任务范围和另附依据为准。接触脱开、额外作用、非本模型支承需另算。手抄前核对图表、符号及本人选择。"
     )
     groups[8] = len(d._element.body) - 1
-    if order[-2] != 7:
+    if not hand or order[-2] != 7:
         d.add_page_break()
-    line("八、设计结果与出图数据", 15, True)
-    table([["部位 / 属性", "本人取值"]] + list(roles(p).items()))
+    line("八、设计结论", 15, True)
+    member=p["member"]
+    bars="；".join(f"{f['name']}受力筋 {f['along']}，另一方向 {f['across']}" for f in v["faces"])
+    cracks=[f"{f['face']}最大计算裂缝宽度 {max(q):.3f} mm" for f in D['faces'] if (q:=[t['w'] for t in f['checks'] if 'w' in t])]
+    line(f"本设计按结构纵向 1 m 宽板带分析单层单跨闭合刚架，计算顶板、两侧墙和底板内力。选取{member}进行配筋复核，混凝土采用{p['concrete']['grade']}，钢筋采用{v['steel_grade']}，保护层厚度 {v['cover_mm']} mm。{bars}。"+("；".join(cracks)+"。" if cracks else "")+"本成果限课程设计使用。")
+
+    line(
+        "；".join(z["name"] + " " + (z["spec"] or "无附加筋") for z in v["zones"])
+        + "。"
+        + v["anchor_note"],
+        10,
+    )
+    if not hand:
+        table([["部位 / 属性", "本人取值"]] + list(roles(p).items()))
     line(
         "待处理　"
         + "；".join(

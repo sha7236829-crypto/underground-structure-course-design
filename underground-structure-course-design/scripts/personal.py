@@ -36,20 +36,21 @@ def make(folder, data, authorized=False):
     handles = {}
     for e in d.modelspace().query('TEXT[layer=="TITLE"]'):
         a = e.dxf
-        if a.text not in data:
+        field=a.text or {(288.5,30):"[学号]",(276,22):"[制图人]",(276,14):"[审核人]"}.get((a.insert.x,a.insert.y))
+        if field not in data:
             continue
-        value = data[a.text]
-        if value == "" and a.text == "[审核人]":
-            handles[a.handle] = a.text
+        value = data[field]
+        if value == "" and field == "[审核人]":
+            handles[a.handle] = (field,a.text)
             a.text = ""
             continue
         need(known(value) and not re.search(r"[\r\n\\%]", value), "本人栏位格式不符")
         need(
             sum(0.65 if ord(c) < 128 else 1.2 for c in value) * a.height * a.width
-            <= widths[a.text],
+            <= widths[field],
             "文字过长，请缩写，不改图框",
         )
-        handles[a.handle] = a.text
+        handles[a.handle] = (field,a.text)
         a.text = value
     need(len(handles) == len(data), "占位符缺失")
     dest.mkdir()
@@ -57,9 +58,9 @@ def make(folder, data, authorized=False):
     d.saveas(f)
     new = cad.ezdxf.readfile(f)
     cad.render(new, plan["sheet_mm"], dest / "personal.png")
-    for handle, key in handles.items():
+    for handle, (key,original) in handles.items():
         need(new.entitydb[handle].dxf.get("text", "") == data[key], "回读不一致")
-        new.entitydb[handle].dxf.text = key
+        new.entitydb[handle].dxf.text = original
     check.check(plan, new)
     save(
         dest / "origin.json",

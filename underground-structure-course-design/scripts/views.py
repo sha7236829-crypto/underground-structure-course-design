@@ -4,7 +4,7 @@ import math
 
 import cad
 from course import known, need, number
-from detail import series, spec, tie_spec
+from detail import STRUCT_LINE_WIDTH, series, spec, tie_spec
 
 
 def distribution(ys, scale, mode, zones):
@@ -30,6 +30,82 @@ def distribution(ys, scale, mode, zones):
 
 
 from hooks import hook_angle, hook_note
+
+# 钢筋线宽常量（纸面 mm，明显粗于图框墨线 0.16–0.28 mm）
+MAIN_BAR_WIDTH = 0.58       # 平面主筋与拉筋位置环
+CROSS_BAR_WIDTH = 0.39      # 平面代表性分布筋 / 水平筋
+RING_MIN_WIDTH = 0.28       # 剖面钢筋截圆加粗环下限
+RING_MAX_WIDTH = 0.52       # 剖面钢筋截圆加粗环上限
+
+
+def ring_width(radius):
+    # 保持原截面圆半径不变，仅加粗描边成粗黑圆环；小圆保内孔避免糊成实心点。
+    return round(
+        min(RING_MAX_WIDTH, max(RING_MIN_WIDTH, radius * 0.58), radius * 0.92), 4
+    )
+
+
+def draw_ring(m, center, radius, width=None):
+    cx, cy = center
+    w = ring_width(radius) if width is None else width
+    return m.add_lwpolyline(
+        [(cx - radius, cy, 1), (cx + radius, cy, 1)],
+        format="xyb",
+        close=True,
+        dxfattribs={"layer": "REBAR", "const_width": w},
+    )
+
+
+def spread(values, count):
+    if count >= len(values):
+        return list(values)
+    if count == 1:
+        return [values[len(values) // 2]]
+    return [values[round(i * (len(values) - 1) / (count - 1))] for i in range(count)]
+
+
+def display_grid(xs, ys, groups, face, s, mode, zones, radius):
+    # 先定位代表性拉筋并保留两侧边界主筋，最后从原始分布筋格点取样。不得为避让篡改实际间距。
+    keep = {xs[0], xs[-1]}
+    for g in groups:
+        g["show"] = set()
+        for parity in range(2 if g["alternate"] else 1):
+            indices = list(
+                range(parity, len(g["stations"]), 2 if g["alternate"] else 1)
+            )
+            rows = g["alternate"] if parity else g["hooks"]
+            keep.update(h["x"][face] for h in rows)
+            g["show"].update(spread(indices, max(1, round(len(indices) / 7))))
+        g["lead"] = next(
+            i for i in sorted(g["show"]) if not g["alternate"] or i % 2 == 0
+        )
+    for x in spread(xs, len(xs)):
+        if len(keep) >= math.ceil(len(xs) / 2):
+            break
+        keep.add(
+            max(xs, key=lambda a: min((abs(a - b) for b in keep), default=-abs(a - x)))
+        )
+    marks = [g["stations"][i] for g in groups for i in g["show"]]
+    if mode == "auto":
+        candidates = [
+            j
+            for j, y in enumerate(ys)
+            if all(
+                abs(y - x) / s
+                > radius + MAIN_BAR_WIDTH / 2 + CROSS_BAR_WIDTH / 2 + 0.65
+                for x in marks
+            )
+        ]
+        n = max(2, round(len(ys) / 3))
+        need(
+            len(candidates) >= max(2, math.ceil(len(ys) / 4)),
+            "代表位置过密，请放大视图或重新选择实际排位",
+        )
+        picks = spread(candidates, n)
+    else:
+        mode, picks = distribution(ys, s, mode, zones)
+        keep = set(xs)
+    return sorted(keep), mode, picks
 
 
 def pattern(v):
@@ -257,6 +333,9 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
     p["cuts"] = []
     p["review_boxes"] = {"notes": [10, 235, 240, 287]}
     p["plan_marks"] = []
+    p["rings"]=[]
+    p["crossbars"]=[]
+    single=len(panels)==1 and len(v["zones"])<=1 and not v.get("show_cuts",False)
     p["views"] = {"展开" if wall else "配筋平面": s}
     if v["views"] == "cut":
         p["views"]["竖剖" if wall else "纵剖"] = s
@@ -266,7 +345,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
     personal = v["layout"] == "personal"
     extra_x = max(0, (width / ds - 69) / 2)
     extra_y = max(0, (h / ds - 35) / 2)
-    mark_radius = v.get("mark_radius_mm", 0.6)
+    mark_radius = v.get("mark_radius_mm", 1.05)
     need(
         number(mark_radius) and 0.25 <= mark_radius <= 1.2,
         "位置圆纸面半径不在本工具显示范围内",
@@ -295,6 +374,22 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
     ]
 
     combined = v["views"] == "combined"
+    along = "竖向" if wall else "跨向"
+    across = "水平" if wall else "纵向"
+    a = length / s
+    ex = v.get("ends_mm", [0, 0])
+    need(
+        len(ex) == 2
+        and all(number(x) and x >= 0 for x in ex)
+        and (length + sum(ex)) / s <= (195 if wall else 350),
+        "端部尺寸超限，请改主图比例",
+    )
+    if any(ex):
+        need(known(v.get("anchor_note")), "端部延伸须配实际锚固说明")
+    plan_span = (length + sum(ex)) / s
+    plan_side = max(h if v["views"] == "cut" else width, width) / s
+    plan_dx = max(43, plan_side / 2 + 31) if wall else max(108, plan_span / 2 + 24)
+    plan_dy = max(99, plan_span / 2 + 24) if wall else max(48, plan_side / 2 + 35)
     if personal:
         need(known(v.get("design_reason")), "先从定稿明确这组视图要解决什么问题")
         planpos = v.get("plan_centers", [])
@@ -305,7 +400,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         )
         reserved = []
         for centers, dx, dy in [
-            (planpos, max(43, width / s / 2 + 31) if wall else 108, 99 if wall else 48),
+            (planpos, plan_dx, plan_dy),
             (secpos, 82 + extra_x, 38 + extra_y),
         ]:
             for x0, y0 in centers:
@@ -326,35 +421,23 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             max(x for x, y in secpos) + 82 + extra_x,
             297 - min(y for x, y in secpos) + 38 + extra_y,
         ]
-    along = "竖向" if wall else "跨向"
-    across = "水平" if wall else "纵向"
-    a = length / s
-    ex = v.get("ends_mm", [0, 0])
-    need(
-        len(ex) == 2
-        and all(number(x) and x >= 0 for x in ex)
-        and (length + sum(ex)) / s <= (145 if wall else 187),
-        "端部尺寸超限，请改主图比例",
-    )
-    if any(ex):
-        need(known(v.get("anchor_note")), "端部延伸须配实际锚固说明")
     for i, f in enumerate(v["faces"]):
         if combined and i:
             continue
         cut = i == 1 and v["views"] == "cut"
         side = h if cut else width
         b = side / s
-        need(7 <= b <= (46 if wall else 32), "带宽过大或剖面过窄，请改比例")
+        need(6 <= b <= (100 if wall else 90), "带宽过大或剖面过窄，请改比例")
         x, y = (main + (-54 if not i else 54), 165) if wall else (main, 220 - 100 * i)
 
         if personal:
             x, y = planpos[i]
-        wall_mid = x
+
         p["review_boxes"][f"plan{i + 1}"] = [
-            x - (43 if wall else 108),
-            297 - y - (98 if wall else 47),
-            x + (43 if wall else 108),
-            297 - y + (98 if wall else 47),
+            max(0, x - plan_dx),
+            max(0, 297 - y - (plan_dy - 1)),
+            min(420, x + plan_dx),
+            min(297, 297 - y + (plan_dy - 1)),
         ]
         face_label = ("内外侧" if wall else "上下层") if combined else f["name"]
 
@@ -368,12 +451,12 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         heading = (
             ("竖剖" if wall else "纵剖")
             if cut
-            else face_label + ("展开图" if wall else "配筋平面图")
+            else ("" if combined else face_label) + ("展开图" if wall else "配筋平面图")
         )
         text(
             x,
-            y + 90 if wall else y + 42,
-            v["member"] + heading + f"（{width / 1000:g} m带）  1:{s:g}",
+            y + max(90, a / 2 + 26) if wall else y + max(42, b / 2 + 29.5),
+            v["member"] + heading + f"   1:{s:g}",
             3.25,
             100,
         )
@@ -391,7 +474,14 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                     pt(mid + 2 * s, t),
                     pt(hi, t),
                 ]
-                m.add_lwpolyline(pts, dxfattribs={"layer": "STRUCT", "lineweight": 25})
+                m.add_lwpolyline(
+                    pts,
+                    dxfattribs={
+                        "layer": "STRUCT",
+                        "lineweight": 35,
+                        "const_width": STRUCT_LINE_WIDTH,
+                    },
+                )
             for u in (lo, hi):
                 line(pt(u, 0), pt(u, side), "STRUCT")
         else:
@@ -428,10 +518,10 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
 
                 line(pt(lo, z("along")), pt(hi, z("along")), "REBAR")
                 for off in series(length, layer["across_first_mm"], layer["across"]):
-                    m.add_circle(
+                    draw_ring(
+                        m,
                         pt(off, z("across")),
                         spec(layer["across"])[0] / 2 / s,
-                        dxfattribs={"layer": "REBAR"},
                     )
             # 纵向投影不虚构未被剖到的弯钩，实际钩形以垂直主筋的剖切为准。
             if groups:
@@ -441,47 +531,70 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                     text(x, y + 14, "分区拉筋弯钩见横切剖面", 2.45)
         else:
             xs = series(width, f["along_first_mm"], f["along"])
-            for off in xs:
-                line(pt(lo, off), pt(hi, off), "REBAR")
-            # 平面只在代表位置画横向筋，具体间距见引注。
-            ys = series(length, f["across_first_mm"], f["across"])
-            mode, picks = distribution(ys, s, v.get("distribution", "auto"), v["zones"])
+            ys=series(length,f["across_first_mm"],f["across"])
+            shown,mode,picks=display_grid(xs,ys,groups,i,s,v.get("distribution","auto"),v["zones"],mark_radius)
+            def end_bar(u,t,du,dt,turn,w):
+                # 短折为代表筋端符号，不给出真实锚固尺寸。
+                a=pt(u,t);b=pt(u+du,t+dt)
+                dx,dy=b[0]-a[0],b[1]-a[1]
+                norm=math.hypot(dx,dy)
+                ox,oy=-dy*turn/norm,dx*turn/norm
+                return m.add_lwpolyline([(a[0]+ox,a[1]+oy),a,b,(b[0]+ox,b[1]+oy)],dxfattribs={"layer":"REBAR","const_width":w})
+            for off in shown:
+                end_bar(
+                    lo,
+                    off,
+                    hi - lo,
+                    0,
+                    (1 if off < side / 2 else -1) * min(1.7, side / s * 0.08),
+                    MAIN_BAR_WIDTH,
+                )
             pitch = min(ys[j] - ys[i] for i, j in zip(picks, picks[1:])) / s
             need(pitch >= 1.2, "示意线仍过密，需换比例或局部图")
             p["representation"]["视图"].append(
                 dict(
                     面=f["name"],
                     主筋=len(xs),
+                    显示主筋=len(shown),
                     本带分布筋=len(ys),
                     表达=mode,
                     绘制根数=len(picks),
                     纸面最小净分隔参考mm=round(pitch, 3),
                 )
             )
+            t_lo = max(0.38 * s, min(xs[0] * 0.42, 1.4 * s))
+            t_hi = min(
+                side - 0.38 * s, max(side - (side - xs[-1]) * 0.42, side - 1.4 * s)
+            )
             for j in picks:
-                m.add_line(
-                    pt(ys[j], 0),
-                    pt(ys[j], side),
-                    dxfattribs={"layer": "REBAR", "lineweight": 13},
+                y0 = ys[j]
+                bar = end_bar(
+                    y0,
+                    t_lo,
+                    0,
+                    t_hi - t_lo,
+                    (1 if y0 > length / 2 else -1)
+                    * min(1.7, spec(f["across"])[1] / s * 0.28),
+                    CROSS_BAR_WIDTH,
                 )
+                p["crossbars"].append([i, bar.dxf.handle, wall])
             for g in groups:
-                # 第一个展开面标注真实剖切排，错排时只标首排类型。
                 stations = g["stations"]
-                chosen = min(
-                    range(0, len(stations), 2 if g["alternate"] else 1),
-                    key=lambda k: abs(stations[k] - length * 0.31),
-                )
+                chosen = g["lead"]
                 for row_idx, u in enumerate(stations):
+                    if row_idx not in g["show"]:
+                        continue
                     row = (
                         g["alternate"] if row_idx % 2 and g["alternate"] else g["hooks"]
                     )
                     for hook in row:
-                        mark = m.add_circle(
-                            pt(u, hook["x"][i]),
-                            mark_radius,
-                            dxfattribs={"layer": "REBAR"},
-                        )
+                        mx, my = pt(u, hook["x"][i])
+                        mark = draw_ring(m, (mx, my), mark_radius, MAIN_BAR_WIDTH)
                         p["plan_marks"].append(mark.dxf.handle)
+                        p["rings"].append([i, mark.dxf.handle])
+                    if single and i==0 and row_idx==chosen:
+                        p['cuts'].append(dict(implicit=True,letter=g['letter'],wall=wall,axis=pt(u,0)[int(wall)],origin=pt(u,0)[int(not wall)],scale=s,marks=p['plan_marks'][-len(row):]))
+                        continue
                     if i == 0 and row_idx == chosen:
                         # 观察方向：板向左、墙向上；剖面横轴对应带宽正向。
                         tip = pt(u, side + 2 * s)
@@ -534,14 +647,10 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
 
         tag = "纵剖" if cut else f["name"]
         if wall:
-            if i == 0 and groups:
+            if i == 0 and groups and not single:
                 for g in groups:
                     t = pt(
-                        g["stations"][
-                            2 * (len(g["stations"]) // 6)
-                            if g["alternate"]
-                            else len(g["stations"]) // 3
-                        ],
+                        g["stations"][g["lead"]],
                         g["hooks"][-1]["x"][i],
                     )
                     u = x + b / 2 + 17
@@ -564,9 +673,11 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                 s,
                 side,
             )
-            text(x, y + 79, "内侧   /   外侧" if cut else end, 2.45)
-            text(x, y - 88, start, 2.45)
-            legend(x, y - 96, face_label + along, f["along"], f["source"], 87)
+            text(x, y + max(79, a / 2 + 15), "内侧   /   外侧" if cut else end, 2.45)
+            text(x, y - max(88, a / 2 + 24), start, 2.45)
+            legend(
+                x, y - max(96, a / 2 + 32), face_label + along, f["along"], f["source"], 87
+            )
         else:
             dim(tag + axis, pt(0, 0), pt(length, 0), (x, y - b / 2 - 17), s, length)
             dim(
@@ -603,60 +714,56 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                         (xc + side0 * 21, yc - 2.6),
                     )
 
+                y_top_note = y + max(33, b / 2 + 20.5)
+                y_mid_note = y + max(22, b / 2 + 9.5)
                 plan_note(
                     x + 73,
-                    y + 33,
+                    y_top_note,
                     face_label + along,
                     f["along"],
                     f["source"],
-                    pt(length * 0.82, xs[-1]),
+                    pt(length * 0.82, shown[-1]),
                 )
                 plan_note(
                     x + 25,
-                    y + 22,
+                    y_mid_note,
                     face_label + across,
                     f["across"],
                     f["source"],
-                    pt(ys[len(ys) // 2], side * 0.65),
+                    pt(ys[picks[len(picks) // 2]], side * 0.65),
                 )
                 for gi, g in enumerate(panels[:2] if groups else []):
                     zone = g["zone"]
                     mark = pt(
-                        g["stations"][
-                            2 * (len(g["stations"]) // 6)
-                            if g["alternate"]
-                            else len(g["stations"]) // 3
-                        ],
+                        g["stations"][g["lead"]],
                         g["hooks"][-1]["x"][i],
                     )
-                    role = g["letter"] + "区拉筋"
+                    role = (
+                        (str(len(g["hooks"])) + "肢拉筋")
+                        if single
+                        else g["letter"] + "区拉筋"
+                    )
                     plan_note(
                         x - 77 + gi * 52,
-                        y + 33 - gi * 11,
+                        y_top_note - gi * 11,
                         role,
                         zone["spec"],
                         zone["source"],
                         mark,
                     )
             else:
-                text(x, y + 25, "上面 / 下面    " + start + " 至 " + end, 2.6)
-            if i == 0 and groups:
-                text(
-                    x + 56 if combined else x,
-                    y - 42,
-                    "○  拉筋位置示意    各区间距及肢数见对应剖面",
-                    2.5,
-                )
+                text(x, y + max(25, b / 2 + 12.5), "上面 / 下面    " + start + " 至 " + end, 2.6)
             if i == 1 and not combined:
+                y_anchor = y - max(42, b / 2 + 29.5)
                 text(
                     x - (48 if combined else 20),
-                    y - 42,
+                    y_anchor,
                     v.get("anchor_note") or "端部连接待核",
                     2.5,
                     106 if combined else 158,
                 )
                 if any(ex):
-                    leader(m, pt(lo, 0), (x - 95, y - 45), (x - 40, y - 45))
+                    leader(m, pt(lo, 0), (x - 95, y_anchor - 3), (x - 40, y_anchor - 3))
         if len(v["zones"]) > 1:
             for idx, z0 in enumerate(v["zones"]):
                 first, last = z0["start_mm"], z0["end_mm"]
@@ -696,7 +803,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
     # 按真实分区逐种剖切。两端相同时共用一个剖面。
     tall = h / ds
     need(
-        (personal and width / ds <= 132 and tall <= 70)
+        (personal and width / ds <= 240 and tall <= 140)
         or (width / ds <= 69 and (tall <= 32 if len(panels) > 2 else tall <= 39)),
         "剖面放不下，请改剖面比例",
     )
@@ -722,7 +829,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
         text(
             sec,
             cy + max(22, tall / 2 + 6),
-            f"{letter}  {role}配筋剖面  1:{ds:g}",
+            (v["member"]+"配筋横剖" if single else f"{letter}  {role}配筋剖面")+f"  1:{ds:g}",
             2.9,
             159,
         )
@@ -744,7 +851,11 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                     (xx, cy + 1.7),
                     (xx, top),
                 ],
-                dxfattribs={"layer": "STRUCT"},
+                dxfattribs={
+                    "layer": "STRUCT",
+                    "lineweight": 35,
+                    "const_width": STRUCT_LINE_WIDTH,
+                },
             )
         ys = []
         centers = []
@@ -757,10 +868,10 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
             ys.append(y1)
             dist.append(y2)
             for off in series(width, f["along_first_mm"], f["along"]):
-                m.add_circle(
+                draw_ring(
+                    m,
                     (l + off / ds, y1),
                     spec(f["along"])[0] / 2 / ds,
-                    dxfattribs={"layer": "REBAR"},
                 )
             centers.append((l + off / ds, y1))
             m.add_lwpolyline(
@@ -787,7 +898,7 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                     offset=hook["x"][0],
                     left=l,
                 )
-            text(sec, bot - 12, hook_note(z), 2.35, 154)
+
             shaft = max(q["shaft"] for q in g["hooks"])
             callouts.append(
                 (
@@ -828,50 +939,6 @@ def draw(m, v, p, s, ds, main, sec, text, line, box, dim, legend, names):
                         "source": zone["source"],
                         "shared_with": key,
                     }
-        if len(panels) < 3 or personal:
-            text(
-                sec,
-                cy - 35 - extra_y,
-                "保护层 c=" + str(c) + " mm（至最外层钢筋）",
-                2.45,
-            )
-    if personal and len(panels) == 1 and extra_y > 0 and secpos[0][1] >= 178 and wall:
-        for idx, f in enumerate(v["faces"]):
-            xx = secpos[0][0]
-            text(
-                xx,
-                99 - idx * 10,
-                f"{f['name']}  {along}筋 {f['along']}     {across}筋 {f['across']}     筋心距面 {f['along_depth_mm']:g} mm",
-                2.65,
-                170,
-            )
-        text(xx, 76, "○  拉筋位置为放大示意    水平筋间距按标注核对", 2.55, 180)
-    if (
-        wall
-        and groups
-        and not (personal and len(panels) == 1 and extra_y > 0 and secpos[0][1] >= 178)
-    ):
-        text(
-            wall_mid if personal else main,
-            planpos[-1][1] - 76 if personal else 90,
-            "○  拉筋位置示意",
-            2.35,
-        )
-    if len(panels) == 1 and not personal:
-        for i, f in enumerate(v["faces"]):
-            yy = 150 - i * 16
-            for k, label in [("along", along), ("across", across)]:
-                key = f["name"] + label
-                legend(
-                    sec + (-39 if k == "along" else 39),
-                    yy,
-                    "剖面" + key if key in p["bars"] else key,
-                    f[k],
-                    f["source"],
-                    73,
-                )
-        text(sec, 106, "各面规格与间距见上表", 2.6)
-        text(sec, 92, "首筋中心偏距按本人定位表复核", 2.5)
     for f in v["faces"]:
         for k, label in [("along", along), ("across", across)]:
             key = f["name"] + label

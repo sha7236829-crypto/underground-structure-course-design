@@ -35,6 +35,7 @@ def view(p, ident):
         "section_scale",
         "mark_radius_mm",
         "font",
+        "show_cuts",
         "distribution",
         "break_lines",
     ]

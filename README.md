@@ -6,7 +6,7 @@
 
 **[下载最新版 ZIP](https://github.com/sha7236829-crypto/underground-structure-course-design/releases/latest/download/underground-structure-course-design.zip)** ｜ [历史版本](https://github.com/sha7236829-crypto/underground-structure-course-design/releases) ｜ [反馈问题](https://github.com/sha7236829-crypto/underground-structure-course-design/issues/new/choose)
 
-新版支持手抄分点、按题选用的分布筋画法和剖切核验。见[核图清单](underground-structure-course-design/guides/cad.md)。
+新版（v5.2.0）支持第 4.3 节按实际截面坐标对齐的完整内力表、黑白墨线图框、全构件统一粗黑圆环与 A3 灵活比例排图。见[核图清单](underground-structure-course-design/guides/cad.md)。
 
 ## 电脑端使用
 

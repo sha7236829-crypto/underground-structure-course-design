@@ -29,14 +29,13 @@ def draw(p, r, folder):
         and box.extmax.y <= 297.01,
         "存在纸面外实体",
     )
-    marks = [new.entitydb[k] for k in plan["plan_marks"]]
-    for i, e in enumerate(marks):
-        for other in marks[:i]:
-            need(
-                e.dxf.center.distance(other.dxf.center)
-                > e.dxf.radius + other.dxf.radius,
-                "拉筋示意圆重叠",
-            )
+    circles=[]
+    for key in plan["plan_marks"]:
+        e=new.entitydb[key]
+        cx,cy=[(e[0][i]+e[1][i])/2 for i in (0,1)]
+        radius=abs(e[1][0]-e[0][0])/2+e.dxf.const_width/2
+        need(all(math.hypot(cx-x,cy-y)>r+radius for x,y,r in circles),"位置圈过密，放大视图")
+        circles.append((cx,cy,radius))
     save(folder / "mapping.json", plan)
     cad.render(new, v["sheet_mm"], folder / "preview.png")
     with Image.open(folder / "preview.png") as im:
@@ -61,7 +60,7 @@ def draw(p, r, folder):
 
 
 def verify_book(p, r, folder):
-    from booklet import order_for, unit_guard
+    from booklet import order_for, unit_guard, internal_tables
     from docx import Document
     from figures import NAMES
 
@@ -84,7 +83,7 @@ def verify_book(p, r, folder):
     picture_ids = [
         i
         for ch in order
-        for i in {2: [1, 2], 3: [3], 4: [4, 5, 6], 5: [7, 8]}.get(ch, [])
+        for i in {2: [1, 2], 3: [3], 4: [4, 5, 6, 7], 5: [8]}.get(ch, [])
     ]
     for n, (x, i) in enumerate(zip(doc.inline_shapes, picture_ids), 1):
         title = NAMES[i - 1]
@@ -102,11 +101,16 @@ def verify_book(p, r, folder):
         if z["spec"]:
             need(z["name"] + "　" + hook_note(z) in body, "计算书弯钩说明不符")
     need(len(set(images)) == 8, "有重复插图")
-    table = [[c.text for c in row.cells] for row in doc.tables[-1].rows][1:]
-    need(
-        table == [list(x) for x in roles(p).items()],
-        "书中部位、面、材料、锚固或保护层与计算不符",
-    )
+    tables=[t for t in doc.tables if t.cell(0,0).text=="构件" and t.cell(0,1).text=="截面位置"]
+    expected=list(internal_tables(r["cases"]))
+    need(len(tables)==len(expected),"控制截面表缺失")
+    for t,(names,rows) in zip(tables,expected):
+        need([t.cell(0,3+i*3).text for i in range(len(names))]==names and [[c.text for c in row.cells] for row in t.rows[2:]]==rows,"内力表与计算记录不符")
+    if p.get("booklet",{}).get("style","hand")=="standard":
+        need([[c.text for c in row.cells] for row in doc.tables[-1].rows][1:]==[list(x) for x in roles(p).items()],"部位表不符")
+    for f in p["design"]["faces"]:
+        need(f["name"]+"受力筋 "+f["along"]+"，另一方向 "+f["across"] in body,"书中配筋部位不符")
+    need(p["design"]["anchor_note"] in body and p["concrete"]["grade"] in body and p["design"]["steel_grade"] in body and f"保护层厚度 {p['design']['cover_mm']} mm" in body,"定稿材料或保护层不符")
 
 
 def verify_dxf(p, r, folder):
